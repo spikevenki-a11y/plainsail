@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { Bell, CircleHelp, Plus, Search, LogOut, RotateCcw, Users, Palette, AtSign, UserPlus, ArrowRightLeft, Rocket, MessageSquare } from "lucide-react";
+import { Bell, CircleHelp, Plus, Search, LogOut, UserCog, CreditCard, Users, Palette, AtSign, UserPlus, ArrowRightLeft, Rocket, MessageSquare } from "lucide-react";
 import { Avatar, Badge } from "@/components/ui/display";
 import { Button, IconButton } from "@/components/ui/button";
 import { Kbd, MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger } from "@/components/ui/overlays";
 import { ToastProvider } from "@/components/ui/toast";
 import { CreateItemModal, type CreateTarget } from "./create-item-modal";
-import { markNotificationsRead, registerRefresh, resetDemo, signOut } from "@/lib/client-actions";
+import { markNotificationsRead, registerRefresh } from "@/lib/client-actions";
+import { signOut } from "@/lib/auth-actions";
 import type { User } from "@/lib/data/types";
 
 export type NotificationRow = { id: string; kind: string; text: string; readAt: string | null; createdAt: string; actor: User | null; itemKey: string | null };
@@ -118,7 +119,7 @@ function Notifications({ items, onOpenItem }: { items: NotificationRow[]; onOpen
                     >
                       <Avatar name={n.actor?.displayName} size={32} />
                       <span className="min-w-0 flex-1">
-                        <span className="block"><strong className="font-semibold">{n.actor?.displayName ?? "Someone"}</strong> {n.text}</span>
+                        <span className="block"><strong className="font-semibold">{n.actor?.displayName ?? "We"}</strong> {n.text}</span>
                         <span className="mt-0.5 flex items-center gap-1 text-sm text-fg-muted"><Icon className="size-3.5" aria-hidden /><RelTime iso={n.createdAt} /></span>
                       </span>
                       {!n.readAt && <span className="mt-2 size-2 shrink-0 rounded-pill bg-accent" aria-label="Unread" />}
@@ -145,11 +146,12 @@ function AccountMenu({ user, orgName }: { user: User; orgName: string }) {
       </MenuTrigger>
       <MenuContent align="end">
         <MenuLabel>{user.displayName} · {orgName}</MenuLabel>
+        <MenuItem icon={<UserCog />} onSelect={() => router.push("/account")}>Account settings</MenuItem>
         <MenuItem icon={<Users />} onSelect={() => router.push("/admin/people")}>People</MenuItem>
+        <MenuItem icon={<CreditCard />} onSelect={() => router.push("/admin/billing")}>Plan and billing</MenuItem>
         <MenuItem icon={<Palette />} onSelect={() => router.push("/design")}>Design system</MenuItem>
         <MenuSeparator />
-        <MenuItem icon={<RotateCcw />} onSelect={() => resetDemo()}>Reset demo data</MenuItem>
-        <MenuItem icon={<LogOut />} onSelect={() => signOut()}>Sign out / switch user</MenuItem>
+        <MenuItem icon={<LogOut />} onSelect={() => signOut()}>Sign out</MenuItem>
       </MenuContent>
     </MenuRoot>
   );

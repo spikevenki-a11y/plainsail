@@ -3,14 +3,26 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import * as data from "@/lib/data";
+import { authMode } from "@/lib/config";
+import { supabaseServer } from "@/lib/supabase/server";
 
-/** Fake session for the slice: a cookie holding the user id. Supabase Auth replaces this in /replica-backend. */
+/** Local demo session cookie (DEV_LOGIN=1 only). */
 export const SESSION_COOKIE = "demo_uid";
 
-export async function currentUser() {
+/** The signed-in user's id, verified: Supabase checks the JWT with its auth server (getUser, not getSession). */
+export async function currentUserId(): Promise<string | null> {
   await connection();
-  const uid = (await cookies()).get(SESSION_COOKIE)?.value;
-  return uid ? data.getUser(uid) : null;
+  const mode = authMode();
+  if (mode === "supabase") {
+    const { data: { user } } = await (await supabaseServer()).auth.getUser();
+    return user?.id ?? null;
+  }
+  if (mode === "dev") return (await cookies()).get(SESSION_COOKIE)?.value ?? null;
+  return null;
+}
+export async function currentUser() {
+  const id = await currentUserId();
+  return id ? data.getUser(id) : null;
 }
 export async function requireUser() {
   const u = await currentUser();
