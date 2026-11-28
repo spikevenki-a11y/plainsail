@@ -90,8 +90,8 @@
   --z-sticky: 10;
   --z-sidebar: 20;
   --z-panel: 30;
-  --z-dropdown: 40;
   --z-modal: 50;
+  --z-dropdown: 55;
   --z-toast: 60;
   --z-tooltip: 70;
 }

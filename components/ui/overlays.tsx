@@ -27,10 +27,10 @@ export function Modal({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       {trigger && <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>}
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(23_25_28/0.5)] data-[state=open]:animate-in" />
+        <Dialog.Overlay className="fixed inset-0 z-(--z-modal) bg-[rgb(23_25_28/0.5)]" />
         <Dialog.Content
           className={cn(
-            "fixed left-1/2 top-[12vh] z-50 flex max-h-[76vh] w-[calc(100vw-32px)] -translate-x-1/2 flex-col rounded-md bg-surface-overlay shadow-modal",
+            "fixed left-1/2 top-[12vh] z-(--z-modal) flex max-h-[76vh] w-[calc(100vw-32px)] -translate-x-1/2 flex-col rounded-md bg-surface-overlay shadow-modal",
             w,
           )}
         >
@@ -87,7 +87,7 @@ export function SidePanel({
         {/* non-modal: the board stays interactive behind the panel, Esc closes it */}
         <Dialog.Content
           onInteractOutside={(e) => e.preventDefault()}
-          className="fixed bottom-0 right-0 top-topbar-height z-30 flex w-full max-w-panel-width flex-col border-l border-border bg-surface-overlay shadow-pop md:min-w-panel-min"
+          className="fixed bottom-0 right-0 top-topbar-height z-(--z-panel) flex w-full max-w-panel-width flex-col border-l border-border bg-surface-overlay shadow-pop md:min-w-panel-min"
         >
           {body}
         </Dialog.Content>
@@ -102,7 +102,7 @@ export const MenuTrigger = Menu.Trigger;
 export function MenuContent({ children, align = "start" }: { children: React.ReactNode; align?: "start" | "end" }) {
   return (
     <Menu.Portal>
-      <Menu.Content align={align} sideOffset={4} className="z-40 min-w-44 rounded-md bg-surface-overlay py-1 shadow-pop">
+      <Menu.Content align={align} sideOffset={4} className="z-(--z-dropdown) min-w-44 rounded-md bg-surface-overlay py-1 shadow-pop">
         {children}
       </Menu.Content>
     </Menu.Portal>
@@ -156,7 +156,7 @@ export function Select({
         <Sel.Icon><ChevronDown className="size-4 text-fg-muted" aria-hidden /></Sel.Icon>
       </Sel.Trigger>
       <Sel.Portal>
-        <Sel.Content position="popper" sideOffset={4} className="z-40 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md bg-surface-overlay py-1 shadow-pop">
+        <Sel.Content position="popper" sideOffset={4} className="z-(--z-dropdown) max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md bg-surface-overlay py-1 shadow-pop">
           <Sel.Viewport>
             {options.map((o) => (
               <Sel.Item key={o.value} value={o.value} className="flex h-8 cursor-default items-center gap-2 px-3 text-base outline-none data-[highlighted]:bg-surface-hover data-[state=checked]:font-semibold">
@@ -179,7 +179,7 @@ export function Tooltip({ content, children, side = "top" }: { content: string; 
       <Tip.Root>
         <Tip.Trigger asChild>{children}</Tip.Trigger>
         <Tip.Portal>
-          <Tip.Content side={side} sideOffset={6} className="z-[70] rounded-sm bg-fg px-2 py-1 text-sm text-bg shadow-pop">
+          <Tip.Content side={side} sideOffset={6} className="z-(--z-tooltip) rounded-sm bg-fg px-2 py-1 text-sm text-bg shadow-pop">
             {content}
           </Tip.Content>
         </Tip.Portal>
@@ -189,7 +189,7 @@ export function Tooltip({ content, children, side = "top" }: { content: string; 
 }
 
 /* ---------------- Tabs ---------------- */
-export function TabsBar({ tabs, value, onValueChange, label }: { tabs: { value: string; label: string; count?: number }[]; value: string; onValueChange: (v: string) => void; label: string }) {
+export function TabsBar({ tabs, value, onValueChange, label, panels }: { tabs: { value: string; label: string; count?: number }[]; value: string; onValueChange: (v: string) => void; label: string; panels?: Record<string, React.ReactNode> }) {
   return (
     <Tabs.Root value={value} onValueChange={onValueChange}>
       <Tabs.List aria-label={label} className="flex gap-1 border-b border-border">
@@ -204,6 +204,7 @@ export function TabsBar({ tabs, value, onValueChange, label }: { tabs: { value: 
           </Tabs.Trigger>
         ))}
       </Tabs.List>
+      {panels && tabs.map((t) => <Tabs.Content key={t.value} value={t.value} forceMount hidden={t.value !== value} className="focus-visible:outline-offset-4">{t.value === value ? panels[t.value] : null}</Tabs.Content>)}
     </Tabs.Root>
   );
 }

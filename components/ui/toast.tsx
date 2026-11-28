@@ -45,7 +45,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             </T.Root>
           );
         })}
-        <T.Viewport className="fixed bottom-4 left-4 z-[60] flex flex-col gap-2 outline-none" />
+        <T.Viewport className="fixed bottom-4 left-4 z-(--z-toast) flex flex-col gap-2 outline-none" />
       </T.Provider>
     </Ctx.Provider>
   );

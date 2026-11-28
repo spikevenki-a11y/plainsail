@@ -90,7 +90,7 @@ export function ItemPanel({ detail, notFoundKey, closeHref }: { detail: ItemDeta
   return (
     <section
       aria-label={detail ? `${detail.item.key} details` : "Item not found"}
-      className="absolute inset-y-0 right-0 z-30 flex w-full flex-col border-l border-border bg-surface-overlay shadow-pop md:w-panel-width"
+      className="absolute inset-y-0 right-0 z-(--z-panel) flex w-full flex-col border-l border-border bg-surface-overlay shadow-pop md:w-panel-width"
     >
       {detail ? <ItemDetailView key={detail.item.id} detail={detail} variant="panel" closeHref={closeHref} /> : (
         <div className="flex flex-col items-center gap-3 p-8 text-center">
