@@ -25,7 +25,6 @@ export function InlineEdit({
   const [err, setErr] = useState<string>();
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
-  useEffect(() => { if (!editing) setDraft(value); }, [value, editing]);
   useEffect(() => { if (editing) ref.current?.select(); }, [editing]);
 
   async function commit() {
@@ -46,7 +45,7 @@ export function InlineEdit({
       <button
         type="button"
         disabled={readOnly}
-        onClick={() => setEditing(true)}
+        onClick={() => { setDraft(value); setEditing(true); }}
         aria-label={`${label}: ${value || "empty"}. Edit`}
         className={cn(
           "block w-full rounded-sm px-2 py-1 text-left transition-colors transition-fast",
