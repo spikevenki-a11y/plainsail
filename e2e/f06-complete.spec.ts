@@ -9,13 +9,13 @@ test.describe("F06 close the sprint", () => {
     await page.getByLabel("First space").fill("Close Out");
     await page.getByRole("button", { name: "Create team and space" }).click();
     await page.waitForURL(/\/s\/CO\/backlog/);
+    await page.getByRole("button", { name: "Create item in CO Sprint 1" }).click();
     for (const s of ["Done story", "Open story"]) {
-      await page.getByRole("button", { name: "Create item in CO Sprint 1" }).click();
       await page.getByLabel("New item in CO Sprint 1").fill(s);
       await page.keyboard.press("Enter");
       await expect(page.getByRole("list", { name: "CO Sprint 1" }).getByText(s)).toBeVisible();
-      await page.keyboard.press("Escape");
     }
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Start sprint" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Start sprint" }).click();
     await expect(page.getByText(/CO Sprint 1 started/).first()).toBeVisible();

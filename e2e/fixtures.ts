@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/rules-of-hooks -- Playwright fixtures name their callback `use` */
 import { test as base, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import postgres from "postgres";
@@ -22,7 +23,8 @@ export const test = base.extend<Fixtures>({
     page.context().on("page", watch);
     await use();
     if (testInfo.annotations.some((a) => a.type === "allow-errors")) return;
-    expect(problems, "console errors / 5xx during the test").toEqual([]);
+    const allow404 = testInfo.annotations.some((a) => a.type === "allow-404");
+    expect(problems.filter((p) => !(allow404 && /status of 404/.test(p))), "console errors / 5xx during the test").toEqual([]);
   }, { auto: true }],
   a11y: async ({ page }, use) => {
     await use(async (label: string) => {

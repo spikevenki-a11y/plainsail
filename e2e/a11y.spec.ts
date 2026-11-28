@@ -6,7 +6,9 @@ const routes = ["/", "/spaces", "/s/WEB/backlog", "/s/WEB/board", "/s/WEB/list",
 for (const width of [1440, 390]) {
   test.describe(`A11Y-1 at ${width}px`, () => {
     test.beforeEach(async ({ page }) => { await page.setViewportSize({ width, height: width > 500 ? 900 : 844 }); });
-    test("signed-out screens", async ({ page, a11y }) => {
+    test("signed-out screens", async ({ page, a11y }, testInfo) => {
+      // /nope is a deliberate 404: the browser logs the 404 status as a console error
+      testInfo.annotations.push({ type: "allow-404", description: "/nope" });
       for (const r of ["/login", "/legal/privacy", "/nope"]) { await page.goto(r); await a11y(`${r} @${width}`); }
     });
     test("app screens", async ({ page, a11y }) => {

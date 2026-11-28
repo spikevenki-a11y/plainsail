@@ -9,8 +9,8 @@ const u = new URL(url);
 const name = u.pathname.slice(1);
 const admin = new URL(url); admin.pathname = "/postgres";
 const sql = postgres(admin.toString(), { max: 1, onnotice: () => {} });
-await sql.unsafe(`select pg_terminate_backend(pid) from pg_stat_activity where datname = '${name.replace(/'/g, "")}' and pid <> pg_backend_pid()`);
-await sql.unsafe(`drop database if exists "${name.replace(/"/g, "")}"`);
+// FORCE closes open connections (e.g. a running app server) in the same step (Postgres 13+)
+await sql.unsafe(`drop database if exists "${name.replace(/"/g, "")}" with (force)`);
 await sql.unsafe(`create database "${name.replace(/"/g, "")}"`);
 await sql.end();
 execFileSync("node", ["scripts/migrate.mjs", "--local"], { stdio: "inherit" });

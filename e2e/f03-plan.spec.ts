@@ -18,6 +18,7 @@ test.describe("F03 plan a sprint", () => {
     await page.goto("/s/WEB/backlog");
     const list = page.getByRole("list", { name: "Backlog" });
     const keys = async () => (await list.locator("li .font-mono").allInnerTexts()).map((s) => s.trim());
+    await expect(list.getByRole("listitem").first()).toBeVisible();
     const before = await keys();
     await list.getByRole("button", { name: `Move ${before[0]}` }).focus();
     await page.keyboard.press("Space"); await page.waitForTimeout(200);

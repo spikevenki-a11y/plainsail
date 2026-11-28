@@ -27,6 +27,7 @@ test.describe("F05 update an item", () => {
     await panel.getByRole("textbox", { name: "Labels" }).fill("payments, ux");
     await panel.getByRole("textbox", { name: "Labels" }).press("Enter");
     await panel.getByLabel("Due date").fill("2026-12-24");
+    await expect.poll(async () => (await db()`select due_date::text as d from work_items w join spaces s on s.id = w.space_id where s.key = 'WEB' and w.number = 10`)[0].d).toBe("2026-12-24");
     await page.reload();
     const p2 = page.getByRole("region", { name: "WEB-10 details" });
     await expect(p2.getByRole("button", { name: /^Story points: 8/ })).toBeVisible();
@@ -105,7 +106,7 @@ test.describe("F05 update an item", () => {
     await page.context().clearCookies();
     await page.getByRole("combobox", { name: "Priority" }).click();
     await page.getByRole("option", { name: "Low", exact: true }).click();
-    await expect(page.getByText("Your session ended. Sign in again.")).toBeVisible();
+    await expect(page.getByText("Your session ended. Sign in again.").first()).toBeVisible();
   });
 
   test("F05-N1 deleted item: link says not found, Undo restores", async ({ page }) => {

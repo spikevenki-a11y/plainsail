@@ -20,7 +20,7 @@ test.describe("F02 capture work", () => {
   test("F02-H2 global create with the c shortcut", async ({ page, a11y }) => {
     const s = unique("Shortcut item ");
     await page.goto("/s/WEB/backlog");
-    await page.locator("body").click({ position: { x: 5, y: 400 } });
+    await expect(page.getByRole("heading", { name: "Backlog", level: 1 })).toBeVisible();
     await page.keyboard.press("c");
     const dlg = page.getByRole("dialog", { name: "Create work item" });
     await expect(dlg).toBeVisible();
@@ -43,8 +43,8 @@ test.describe("F02 capture work", () => {
     const hostile = `<img src=x onerror="window.__xss=1"> Ünïcødé 🐛 ${unique("")}`;
     const long = ("L" + unique("")).padEnd(255, "o");
     await page.goto("/s/WEB/backlog");
+    await page.getByRole("button", { name: "Create item in Backlog" }).click();
     for (const s of [hostile, long]) {
-      await page.getByRole("button", { name: "Create item in Backlog" }).click();
       await page.getByLabel("New item in Backlog").fill(s);
       await page.keyboard.press("Enter");
       await expect(page.getByRole("list", { name: "Backlog" }).getByText(s.slice(0, 40))).toBeVisible();
@@ -82,6 +82,36 @@ test.describe("F02 capture work", () => {
     await dlg.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dlg).toBeVisible();
     await expect.poll(async () => (await count(a)) + (await count(b))).toBe(2);
+  });
+
+  test("F02-E5 (BUG-001) dropdowns inside the Create dialog work with a mouse", async ({ page }) => {
+    const s = unique("Mouse picked ");
+    await page.goto("/s/WEB/backlog");
+    await page.getByRole("button", { name: "Create" }).first().click();
+    const dlg = page.getByRole("dialog", { name: "Create work item" });
+    await dlg.getByRole("combobox", { name: "Work type" }).click();
+    await page.getByRole("option", { name: "Bug" }).click({ timeout: 5000 });
+    await dlg.getByRole("combobox", { name: "Assignee" }).click();
+    await page.getByRole("option", { name: "Sam Okafor" }).click({ timeout: 5000 });
+    await dlg.getByLabel("Summary").fill(s);
+    await dlg.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.getByText(/WEB-\d+ created/).first()).toBeVisible();
+    const [row] = await db()`select t.name as type, p.display_name as who from work_items w join work_types t on t.id = w.type_id join profiles p on p.id = w.assignee_id where w.summary = ${s}`;
+    expect(row).toEqual({ type: "Bug", who: "Sam Okafor" });
+  });
+
+  test("F02-E6 (BUG-002) quick-create keeps focus so you can type several in a row", async ({ page }) => {
+    const a = unique("Row A "), b = unique("Row B ");
+    await page.goto("/s/WEB/backlog");
+    await page.getByRole("button", { name: "Create item in Backlog" }).click();
+    const input = page.getByLabel("New item in Backlog");
+    await input.fill(a); await input.press("Enter");
+    await expect(page.getByRole("list", { name: "Backlog" }).getByText(a)).toBeVisible();
+    await expect(input).toBeFocused();
+    await page.keyboard.type(b); await page.keyboard.press("Enter");
+    await expect(page.getByRole("list", { name: "Backlog" }).getByText(b)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Create item in Backlog" })).toBeVisible();
   });
 
   test("F02-N1 view-only guest has no create controls", async ({ page }) => {
