@@ -8,16 +8,26 @@ let refresher: (() => void) | null = null;
 export function registerRefresh(fn: () => void) { refresher = fn; }
 
 type AnyFn = (...args: never[]) => Promise<unknown>;
+export const OFFLINE_MESSAGE = "Couldn’t reach the server, so this wasn’t saved. Check your connection and try again.";
+/** Never throws: a dropped connection becomes { ok: false } so screens roll back and say so. */
+async function safe<R>(p: Promise<R>): Promise<R> {
+  try { return await p; }
+  catch (e) {
+    // redirects thrown by server actions must keep propagating
+    if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) throw e;
+    return { ok: false, error: OFFLINE_MESSAGE } as R;
+  }
+}
 function wrap<F extends AnyFn>(fn: F): F {
   return (async (...args: Parameters<F>) => {
-    const r = await fn(...args);
+    const r = await safe(fn(...args));
     if (r && typeof r === "object" && "ok" in r && (r as { ok: boolean }).ok) refresher?.();
     return r;
   }) as F;
 }
 
 export const onboard = a.onboard;
-export const checkKey = a.checkKey;
+export const checkKey: typeof a.checkKey = (...args) => safe(a.checkKey(...args));
 export const createSpace = wrap(a.createSpace);
 export const inviteMembers = wrap(a.inviteMembers);
 export const createWorkItem = wrap(a.createWorkItem);
@@ -29,10 +39,10 @@ export const restoreWorkItem = wrap(a.restoreWorkItem);
 export const addComment = wrap(a.addComment);
 export const toggleWatch = wrap(a.toggleWatch);
 export const markNotificationsRead = wrap(a.markNotificationsRead);
-export const getSprintSummary = a.getSprintSummary;
+export const getSprintSummary: typeof a.getSprintSummary = (...args) => safe(a.getSprintSummary(...args));
 export const createSprint = wrap(a.createSprint);
 export const updateSprint = wrap(a.updateSprint);
 export const deleteSprint = wrap(a.deleteSprint);
 export const startSprint = wrap(a.startSprint);
 export const completeSprint = wrap(a.completeSprint);
-export const searchItems = a.searchItems;
+export const searchItems: typeof a.searchItems = (...args) => safe(a.searchItems(...args));
