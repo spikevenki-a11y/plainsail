@@ -43,3 +43,7 @@ next-env.d.ts
 
 # the example has names only
 !.env.example
+
+# playwright
+/test-results/
+/playwright-report/
