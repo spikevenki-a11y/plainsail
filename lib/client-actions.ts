@@ -16,11 +16,6 @@ function wrap<F extends AnyFn>(fn: F): F {
   }) as F;
 }
 
-export const signInAs = a.signInAs;
-export const signInWithEmail = a.signInWithEmail;
-export const signUp = a.signUp;
-export const signOut = a.signOut;
-export const resetDemo = a.resetDemo;
 export const onboard = a.onboard;
 export const checkKey = a.checkKey;
 export const createSpace = wrap(a.createSpace);

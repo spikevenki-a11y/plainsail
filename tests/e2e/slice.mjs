@@ -1,15 +1,16 @@
 // End-to-end click-through of the vertical slice. Run: node slice.mjs
 import { chromium } from "playwright-core";
+// Needs: the app running on BASE with DEV_LOGIN=1 and a freshly seeded database (npm run db:reset).
 import fs from "node:fs";
 
-const BASE = "http://localhost:3100";
-const OUT = "/home/claude/replica/clone-screens";
+const BASE = process.env.BASE_URL ?? "http://localhost:3100";
+const OUT = process.env.SHOTS_DIR ?? "test-results/screens";
 fs.mkdirSync(OUT, { recursive: true });
 const errors = [];
 const log = (...a) => console.log("•", ...a);
 const fail = (m) => { console.log("✗", m); process.exitCode = 1; };
 
-const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] });
 async function newPage(width = 1440, height = 900) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   const page = await ctx.newPage();
@@ -100,7 +101,7 @@ await p.mouse.move(a.x + 60, a.y + 30, { steps: 5 });
 await p.mouse.move(b.x + b.width / 2, b.y + 80, { steps: 15 });
 await p.mouse.up(); await p.waitForTimeout(800); await settle(p);
 const inDone = await p.locator('section[aria-label^="Done"]').getByText(cardKey, { exact: true }).count();
-inDone ? log(`F04 ${cardKey} dragged to Done with the mouse`) : fail(`mouse drag to Done failed for ${cardKey}`);
+if (inDone) log(`F04 ${cardKey} dragged to Done with the mouse`); else fail(`mouse drag to Done failed for ${cardKey}`);
 
 // WIP limit: In Progress allows 3
 const wip = await p.locator('section[aria-label^="In Progress"]').getAttribute("aria-label");
@@ -193,7 +194,7 @@ await ken.getByRole("button", { name: /Kenji Mori/ }).click(); await ken.waitFor
 await ken.goto(`${BASE}/s/WEB/board?item=WEB-7`); await settle(ken);
 await ken.getByText("View only").first().waitFor();
 const disabled = await ken.getByRole("combobox", { name: "Status" }).isDisabled();
-disabled ? log("viewer: status locked, view-only badge shown") : fail("viewer can change status");
+if (disabled) log("viewer: status locked, view-only badge shown"); else fail("viewer can change status");
 await shot(ken, "S10-viewer");
 await ken.goto(`${BASE}/s/MOB/board`); await settle(ken);
 await ken.getByText("You don't have access to this space").or(ken.getByText("You don’t have access to this space")).waitFor();

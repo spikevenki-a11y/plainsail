@@ -1,16 +1,16 @@
 "use server";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import * as data from "@/lib/data";
 import type { Result } from "@/lib/data/types";
-import { SESSION_COOKIE } from "@/lib/session";
+import { currentUserId } from "@/lib/session";
+import { inviteEmail, sendEmail } from "@/lib/email";
 
-// Every action: check the session, validate input with zod, call the data layer.
+// Every action: check the session, validate input with zod, call the data layer (which runs under RLS).
 // The client refreshes the router on success (lib/client-actions.ts): server-side refresh() returned a stale tree here.
 async function uid() {
-  const id = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!id || !(await data.getUser(id))) throw new Error("Your session ended. Sign in again.");
+  const id = await currentUserId();
+  if (!id) throw new Error("Your session ended. Sign in again.");
   return id;
 }
 function parse<S extends z.ZodTypeAny>(schema: S, input: unknown): z.infer<S> | Result<never> {
@@ -29,41 +29,17 @@ async function run<R extends Result<unknown>>(fn: (u: string) => Promise<R>): Pr
 const id = z.string().uuid();
 const nullableId = id.nullable();
 
-// ---------------- session (fake auth for the slice)
-async function setSession(userId: string) {
-  (await cookies()).set(SESSION_COOKIE, userId, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 30 });
-}
-export async function signInAs(userId: string) {
-  if (!(await data.getUser(userId))) return { ok: false, error: "That demo account doesn't exist." } as const;
-  await setSession(userId);
-  redirect("/");
-}
-export async function signInWithEmail(_prev: unknown, form: FormData) {
-  const email = String(form.get("email") ?? "").trim();
-  const u = await data.getUserByEmail(email);
-  if (!u) return { ok: false, error: "No account uses that email. Create one below." } as const;
-  await setSession(u.id);
-  redirect("/");
-}
-export async function signUp(_prev: unknown, form: FormData) {
-  const p = parse(z.object({
-    name: z.string().trim().min(1, "Tell us your name.").max(80, "Names are limited to 80 characters."),
-    email: z.string().trim().email("Enter a valid email address."),
-  }), { name: form.get("name"), email: form.get("email") });
-  if (isErr(p)) return p;
-  const r = await data.signUp(p.name, p.email);
-  if (!r.ok) return r;
-  await setSession(r.data.id);
-  redirect((await data.listOrgs(r.data.id)).length ? "/" : "/onboarding");
-}
-export async function signOut() {
-  (await cookies()).delete(SESSION_COOKIE);
-  redirect("/login");
-}
-export async function resetDemo() {
-  data.resetStore();
-  (await cookies()).delete(SESSION_COOKIE);
-  redirect("/login");
+/** Sends invite emails; failures are reported, not thrown, so the invites still exist and can be resent. */
+async function sendInvites(u: string, orgId: string, tokens: { email: string; token: string }[]) {
+  if (!tokens.length) return [];
+  const [me, orgs] = await Promise.all([data.getUser(u), data.listOrgs(u)]);
+  const orgName = orgs.find((o) => o.id === orgId)?.name ?? "your team";
+  const failed: string[] = [];
+  for (const t of tokens) {
+    try { await sendEmail(inviteEmail({ to: t.email, orgName, inviterName: me?.displayName ?? "A teammate", token: t.token })); }
+    catch { failed.push(t.email); }
+  }
+  return failed;
 }
 
 // ---------------- onboarding / tenancy
@@ -83,6 +59,7 @@ export async function onboard(input: { orgName: string; spaceName: string; key: 
   if (!sp.ok) return sp;
   const emails = p.invites.split(/[\s,;]+/).filter(Boolean);
   const inv = emails.length ? await data.inviteMembers(u, org.data.id, emails) : null;
+  if (inv?.ok) await sendInvites(u, org.data.id, inv.data.tokens);
   redirect(`/s/${sp.data.key}/${p.kind === "scrum" ? "backlog" : "board"}${inv?.ok && inv.data.skipped.length ? `?skipped=${encodeURIComponent(inv.data.skipped.join("; "))}` : ""}`);
 }
 export async function checkKey(orgId: string, key: string) {
@@ -94,7 +71,13 @@ export async function createSpace(input: { orgId: string; key: string; name: str
   return run((u) => data.createSpace(u, p.orgId, p));
 }
 export async function inviteMembers(orgId: string, emails: string) {
-  return run((u) => data.inviteMembers(u, orgId, emails.split(/[\s,;]+/).filter(Boolean)));
+  return run(async (u) => {
+    const r = await data.inviteMembers(u, orgId, emails.split(/[\s,;]+/).filter(Boolean));
+    if (!r.ok) return r;
+    const failed = await sendInvites(u, orgId, r.data.tokens);
+    // tokens never leave the server
+    return { ok: true as const, data: { invited: r.data.invited, skipped: r.data.skipped, emailFailed: failed } };
+  });
 }
 
 // ---------------- work items
