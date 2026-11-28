@@ -221,7 +221,7 @@ function AddChild({ parentId, spaceId, subtaskTypeId, label }: { parentId: strin
       }}
     >
       <div className="flex gap-2">
-        <input autoFocus aria-label={label} value={value} disabled={pending} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+        <input autoFocus aria-label={label} value={value} readOnly={pending} aria-busy={pending || undefined} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
           placeholder="What needs doing? Press Enter to add" className="h-control-height-md min-w-0 flex-1 rounded-sm border-2 border-focus px-2" maxLength={255} />
         <Button type="submit" variant="primary" loading={pending}>Add</Button>
         <Button variant="ghost" onClick={() => setOpen(false)}>Done</Button>
@@ -239,8 +239,9 @@ function Activity({ detail, readOnly }: { detail: ItemDetail; readOnly: boolean 
   const mentionables = detail.ctx.people;
   return (
     <section className="mt-6" aria-label="Activity">
-      <TabsBar label="Activity" value={tab} onValueChange={setTab} tabs={[{ value: "comments", label: "Comments", count: detail.comments.length }, { value: "history", label: "History" }]} />
-      {tab === "comments" ? (
+      <TabsBar label="Activity" value={tab} onValueChange={setTab} tabs={[{ value: "comments", label: "Comments", count: detail.comments.length }, { value: "history", label: "History" }]}
+        panels={{
+          comments: (
         <div className="mt-3 flex flex-col gap-4">
           {!readOnly && (
             <form
@@ -278,7 +279,8 @@ function Activity({ detail, readOnly }: { detail: ItemDetail; readOnly: boolean 
             </ol>
           )}
         </div>
-      ) : (
+      ),
+          history: (
         <ol className="mt-3 flex flex-col gap-3">
           {detail.history.map((h) => (
             <li key={h.id} className="flex gap-3 text-base">
@@ -293,7 +295,8 @@ function Activity({ detail, readOnly }: { detail: ItemDetail; readOnly: boolean 
             </li>
           ))}
         </ol>
-      )}
+      ),
+        }} />
     </section>
   );
 }

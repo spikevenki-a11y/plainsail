@@ -143,7 +143,7 @@ export function BacklogScreen({ view, detail, notFoundKey, me }: { view: Backlog
                 <button key={e.id} type="button" onClick={() => setEpicFilter(e.id)} aria-pressed={epicFilter === e.id}
                   className={cn("mt-1 flex w-full flex-col rounded-sm px-2 py-1.5 text-left hover:bg-surface-hover", epicFilter === e.id && "bg-accent-subtle")}>
                   <span className="flex items-center gap-1.5"><WorkTypeIcon type="epic" size={14} /><span className="truncate font-medium">{e.summary}</span></span>
-                  <span className="mt-1 h-1 w-full overflow-hidden rounded-pill bg-surface-hover" aria-label={`${e.childDone} of ${e.childCount} done`}><span className="block h-full bg-success" style={{ width: `${e.childCount ? (e.childDone / e.childCount) * 100 : 0}%` }} /></span>
+                  <span role="img" className="mt-1 h-1 w-full overflow-hidden rounded-pill bg-surface-hover" aria-label={`${e.childDone} of ${e.childCount} done`}><span className="block h-full bg-success" style={{ width: `${e.childCount ? (e.childDone / e.childCount) * 100 : 0}%` }} /></span>
                 </button>
               ))}
             </aside>
@@ -234,7 +234,7 @@ function Container(props: {
         </button>
         {props.meta && <span className="truncate text-sm text-fg-muted">{props.meta}</span>}
         <span className="text-sm text-fg-muted">({ids.length} {ids.length === 1 ? "item" : "items"}{hidden > 0 ? `, ${hidden} hidden by filters` : ""})</span>
-        <span className="ml-auto flex items-center gap-1" aria-label={`Story points: ${props.points.todo} to do, ${props.points.in_progress} in progress, ${props.points.done} done`}>
+        <span role="img" className="ml-auto flex items-center gap-1" aria-label={`Story points: ${props.points.todo} to do, ${props.points.in_progress} in progress, ${props.points.done} done`}>
           <span className="rounded-pill bg-status-todo-bg px-1.5 text-xs text-status-todo-text" aria-hidden>{props.points.todo}</span>
           <span className="rounded-pill bg-status-progress-bg px-1.5 text-xs text-status-progress-text" aria-hidden>{props.points.in_progress}</span>
           <span className="rounded-pill bg-status-done-bg px-1.5 text-xs text-status-done-text" aria-hidden>{props.points.done}</span>
@@ -304,10 +304,10 @@ function Row({ item, selected, base, overlay, handle, menu }: { item: ItemView; 
         </Link>
       ) : <span className="flex min-w-0 flex-1 items-center gap-2"><span className="shrink-0 font-mono text-xs text-fg-muted">{item.key}</span><span className="truncate">{item.summary}</span></span>}
       {item.epic && <span className="hidden max-w-36 truncate rounded-xs bg-surface-sunken px-1.5 text-xs uppercase tracking-wide text-fg-muted @3xl:inline" title={item.epic.summary}>{item.epic.summary}</span>}
-      {item.childCount > 0 && <span className="hidden text-xs text-fg-muted @2xl:inline" aria-label={`${item.childDone} of ${item.childCount} sub-tasks done`}>{item.childDone}/{item.childCount}</span>}
+      {item.childCount > 0 && <span role="img" className="hidden text-xs text-fg-muted @2xl:inline" aria-label={`${item.childDone} of ${item.childCount} sub-tasks done`}>{item.childDone}/{item.childCount}</span>}
       <StatusLozenge name={item.status.name} category={item.status.category} className="hidden @xl:inline-flex" />
       <span className="hidden @md:inline-flex"><PriorityIcon priority={item.priority} /></span>
-      <span className="hidden w-7 text-center @md:inline">{item.points != null ? <Badge>{item.points}</Badge> : <span className="text-fg-subtle" aria-label="No estimate">–</span>}</span>
+      <span className="hidden w-7 text-center @md:inline">{item.points != null ? <Badge>{item.points}</Badge> : <span role="img" className="text-fg-subtle" aria-label="No estimate">–</span>}</span>
       <Avatar name={item.assignee?.displayName} size={24} />
       <span className="w-7">{menu}</span>
     </div>
@@ -331,7 +331,7 @@ function QuickCreate({ onCreate, where }: { onCreate: (summary: string) => Promi
       if (!value.trim()) return;
       start(async () => { const r = await onCreate(value); if (!r.ok) setErr(r.error); else { setValue(""); setErr(undefined); } });
     }}>
-      <input autoFocus aria-label={`New item in ${where}`} value={value} maxLength={255} disabled={pending}
+      <input autoFocus aria-label={`New item in ${where}`} value={value} maxLength={255} readOnly={pending} aria-busy={pending || undefined}
         onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { setOpen(false); setValue(""); } }} onBlur={() => !value && setOpen(false)}
         placeholder="What needs doing? Enter to add, Esc to close" className="h-control-height-md w-full rounded-sm border-2 border-focus px-2" aria-invalid={!!err || undefined} aria-describedby={err ? "qc-err" : undefined} />
       {err && <p id="qc-err" role="alert" className="mt-1 text-sm text-fg-danger">{err}</p>}

@@ -234,7 +234,7 @@ function CardBody({ item, done }: { item: ItemView; done: boolean }) {
         <WorkTypeIcon type={item.type.icon} />
         <span className={cn("font-mono text-xs text-fg-muted", done && "line-through")}>{item.key}</span>
         {item.flagged && <Flag className="size-3.5 text-fg-warning" aria-label="Flagged" />}
-        {item.childCount > 0 && <span className="text-xs text-fg-muted" aria-label={`${item.childDone} of ${item.childCount} sub-tasks done`}>{item.childDone}/{item.childCount}</span>}
+        {item.childCount > 0 && <span role="img" className="text-xs text-fg-muted" aria-label={`${item.childDone} of ${item.childCount} sub-tasks done`}>{item.childDone}/{item.childCount}</span>}
         <span className="ml-auto flex items-center gap-2">
           <PriorityIcon priority={item.priority} />
           {item.points != null && <Badge>{item.points}</Badge>}
@@ -253,7 +253,7 @@ function ColumnCreate({ onCreate, where }: { onCreate: (s: string) => Promise<{ 
   if (!open) return <Button variant="ghost" size="sm" className="justify-start" aria-label={`Create item in ${where}`} onClick={() => setOpen(true)}><Plus className="size-4" aria-hidden /> Create</Button>;
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (!value.trim()) return; start(async () => { const r = await onCreate(value); if (!r.ok) setErr(r.error); else { setValue(""); setErr(undefined); } }); }}>
-      <textarea autoFocus rows={2} aria-label={`New item in ${where}`} value={value} maxLength={255} disabled={pending} onChange={(e) => setValue(e.target.value)}
+      <textarea autoFocus rows={2} aria-label={`New item in ${where}`} value={value} maxLength={255} readOnly={pending} aria-busy={pending || undefined} onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } if (e.key === "Escape") { setOpen(false); setValue(""); } }}
         onBlur={() => !value && setOpen(false)} placeholder="What needs doing?" className="w-full resize-none rounded-sm border-2 border-focus bg-bg p-2" />
       {err && <p role="alert" className="text-sm text-fg-danger">{err}</p>}
