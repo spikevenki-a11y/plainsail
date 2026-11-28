@@ -82,7 +82,7 @@ export function BoardColumn({
         <span className={cn("text-xs", over ? "font-semibold text-fg-danger" : "text-fg-muted")}>
           {count}{wipMax !== undefined && ` / ${wipMax}`}
         </span>
-        {dropDisabled && <span className="ml-auto text-xs text-fg-muted">Can't move here</span>}
+        {dropDisabled && <span className="ml-auto text-xs text-fg-muted">Can’t move here</span>}
       </header>
       <div className="flex min-h-20 flex-col gap-1.5 px-1.5 pb-1.5">
         {children}
