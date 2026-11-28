@@ -1,0 +1,75 @@
+// Domain types. They mirror schema.sql (camelCase); the Supabase data layer returns the same shapes.
+
+export type OrgRole = "owner" | "admin" | "member" | "guest";
+export type SpaceRole = "admin" | "member" | "viewer";
+export type StatusCategory = "todo" | "in_progress" | "done";
+export type WorkTypeIcon = "epic" | "story" | "task" | "bug" | "subtask";
+export type Priority = 1 | 2 | 3 | 4 | 5;
+
+export type User = { id: string; displayName: string; email: string; avatarUrl?: string | null; timeZone: string };
+export type Org = { id: string; name: string; slug: string; plan: "free" | "team" | "business"; seatLimit: number };
+export type OrgMember = { orgId: string; userId: string; role: OrgRole };
+export type Invite = { id: string; orgId: string; email: string; role: Exclude<OrgRole, "owner">; createdAt: string; acceptedAt?: string | null };
+
+export type Space = {
+  id: string; orgId: string; key: string; name: string; kind: "scrum" | "kanban";
+  access: "open" | "private"; leadId: string | null; nextNumber: number; enforceTransitions: boolean;
+  createdAt: string; updatedAt: string;
+};
+export type SpaceMember = { spaceId: string; userId: string; role: SpaceRole };
+export type WorkType = { id: string; spaceId: string; name: string; level: -1 | 0 | 1; icon: WorkTypeIcon; position: number };
+export type Status = { id: string; spaceId: string; name: string; category: StatusCategory; position: number };
+export type Board = { id: string; spaceId: string; name: string; nextSprintNo: number };
+export type BoardColumn = { id: string; boardId: string; name: string; position: number; wipMax: number | null; statusIds: string[] };
+export type Sprint = {
+  id: string; boardId: string; name: string; goal: string | null; state: "future" | "active" | "closed";
+  startAt: string | null; endAt: string | null; completedAt: string | null; position: number;
+};
+export type WorkItem = {
+  id: string; orgId: string; spaceId: string; number: number; key: string;
+  typeId: string; statusId: string; parentId: string | null; sprintId: string | null;
+  summary: string; description: string; priority: Priority;
+  assigneeId: string | null; reporterId: string | null; points: number | null;
+  startDate: string | null; dueDate: string | null; labels: string[]; rank: string; flagged: boolean;
+  resolvedAt: string | null; deletedAt: string | null; createdAt: string; updatedAt: string;
+};
+export type SprintItem = { sprintId: string; workItemId: string; addedAfterStart: boolean; pointsAtStart: number | null; outcome: "completed" | "carried_over" | "removed" | null };
+export type Comment = { id: string; workItemId: string; authorId: string | null; body: string; createdAt: string; editedAt: string | null };
+export type ItemEvent = { id: number; workItemId: string; actorId: string | null; field: string; from: string | null; to: string | null; createdAt: string };
+export type Notification = {
+  id: string; userId: string; orgId: string; workItemId: string | null; actorId: string | null;
+  kind: "mention" | "assigned" | "comment" | "status" | "sprint"; text: string; readAt: string | null; createdAt: string;
+};
+
+/** Every mutation returns this, so screens can show the error without try/catch. */
+export type Result<T = undefined> = { ok: true; data: T } | { ok: false; error: string };
+
+// ---- view models the screens read (joined, ready to render) ----
+export type ItemView = WorkItem & {
+  type: WorkType; status: Status;
+  assignee: User | null; reporter: User | null;
+  parent: Pick<WorkItem, "id" | "key" | "summary"> | null;
+  epic: Pick<WorkItem, "id" | "key" | "summary"> | null;
+  childCount: number; childDone: number;
+};
+export type SpaceContext = {
+  space: Space; org: Org; role: SpaceRole; types: WorkType[]; statuses: Status[];
+  board: Board; columns: BoardColumn[]; people: User[];
+};
+export type BacklogView = {
+  ctx: SpaceContext;
+  sprints: (Sprint & { items: ItemView[] })[]; // active first, then future by position
+  backlog: ItemView[];
+  epics: ItemView[];
+};
+export type BoardView = {
+  ctx: SpaceContext;
+  sprint: Sprint | null; // scrum: the active sprint; kanban: null
+  items: ItemView[];
+  nextSprints: Sprint[]; // future sprints, for the complete dialog
+};
+export type ItemDetail = {
+  item: ItemView; children: ItemView[]; comments: (Comment & { author: User | null })[];
+  history: (ItemEvent & { actor: User | null })[]; ctx: SpaceContext; sprints: Sprint[]; epics: ItemView[]; watching: boolean;
+};
+export type SprintSummary = { sprint: Sprint; done: number; open: number; blockers: string[] };
