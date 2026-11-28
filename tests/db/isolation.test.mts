@@ -1,0 +1,156 @@
+// Row level security and data-layer checks against a real Postgres with the migrations applied.
+// Run: DATABASE_URL=... npx tsx --conditions=react-server tests/db/isolation.test.mts
+import assert from "node:assert/strict";
+import * as data from "../../lib/data/pg.ts";
+import { asUser, asService, sql } from "../../lib/data/db.ts";
+
+let passed = 0;
+async function t(name: string, fn: () => Promise<void>) {
+  try { await fn(); passed++; console.log("  ✓", name); }
+  catch (e) { console.log("  ✗", name, "\n    ", (e as Error).message); process.exitCode = 1; }
+}
+const rejects = async (p: Promise<unknown>, re: RegExp) => { try { await p; } catch (e) { assert.match((e as Error).message, re); return; } assert.fail("expected an error"); };
+
+const users = await asService((tx) => tx<{ id: string; email: string }[]>`select id, email from profiles`);
+const id = (e: string) => users.find((u) => u.email === e)!.id;
+const priya = id("priya@acme.test"), sam = id("sam@acme.test"), kenji = id("kenji@acme.test");
+
+// a second, unrelated team
+const out = await data.signUp("Olu Adeyemi", `olu${Date.now()}@other.test`);
+assert.ok(out.ok); const olu = out.data.id;
+const org2 = await data.createOrg(olu, "Other Co"); assert.ok(org2.ok);
+const sp2 = await data.createSpace(olu, org2.data.id, { key: "OTH", name: "Other", kind: "scrum" }); assert.ok(sp2.ok);
+const it2 = await data.createWorkItem(olu, { spaceId: sp2.data.id, summary: "Secret roadmap item" }); assert.ok(it2.ok);
+
+console.log("isolation between teams");
+await t("outsider sees none of Acme's spaces", async () => { assert.equal(await data.getSpaceContext(olu, "WEB"), "not_found"); });
+await t("outsider can't open an Acme item by key", async () => { assert.equal(await data.getItemDetail(olu, "WEB-4"), "not_found"); });
+await t("outsider's search returns only their own items", async () => {
+  const r = await data.search(olu, "checkout"); assert.ok(r.ok); assert.equal(r.data.items.length, 0);
+  const r2 = await data.search(olu, "roadmap"); assert.ok(r2.ok); assert.equal(r2.data.items.length, 1);
+});
+await t("raw SQL as the outsider returns zero Acme rows in every table", async () => {
+  const counts = await asUser(olu, (tx) => tx<{ n: number }[]>`
+    select (select count(*) from work_items w join spaces s on s.id = w.space_id where s.key in ('WEB','MOB','OPS'))::int
+         + (select count(*) from orgs where slug = 'acme-studio')::int
+         + (select count(*) from comments c join work_items w on w.id = c.work_item_id where w.org_id <> ${org2.data.id})::int
+         + (select count(*) from notifications where user_id <> ${olu})::int
+         + (select count(*) from profiles where email like '%@acme.test')::int
+         + (select count(*) from item_events e join work_items w on w.id = e.work_item_id where w.org_id <> ${org2.data.id})::int as n`);
+  assert.equal(counts[0].n, 0);
+});
+await t("Acme owner can't see the other team either", async () => {
+  assert.equal(await data.getSpaceContext(priya, "OTH"), "not_found");
+  const r = await data.search(priya, "roadmap"); assert.ok(r.ok); assert.equal(r.data.items.length, 0);
+});
+await t("outsider can't write into Acme by id", async () => {
+  const web = await data.getSpaceContext(priya, "WEB"); assert.ok(typeof web !== "string");
+  const c = await data.createWorkItem(olu, { spaceId: web.space.id, summary: "sneaky" }); assert.equal(c.ok, false);
+  const d = await data.getItemDetail(priya, "WEB-4"); assert.ok(typeof d !== "string");
+  const u = await data.updateWorkItem(olu, d.item.id, { summary: "hacked" }); assert.equal(u.ok, false);
+  const cm = await data.addComment(olu, d.item.id, "hi"); assert.equal(cm.ok, false);
+});
+
+console.log("roles inside a team");
+await t("guest viewer can read WEB but not write", async () => {
+  const b = await data.getBacklog(kenji, "WEB"); assert.ok(typeof b !== "string"); assert.equal(b.ctx.role, "viewer");
+  const it = b.sprints[0].items[0];
+  const u = await data.updateWorkItem(kenji, it.id, { summary: "nope" }); assert.equal(u.ok, false);
+});
+await t("guest can't see MOB (not a member) → forbidden, not not_found", async () => { assert.equal(await data.getSpaceContext(kenji, "MOB"), "forbidden"); });
+await t("member can't start or complete sprints", async () => {
+  const b = await data.getBacklog(sam, "WEB"); assert.ok(typeof b !== "string");
+  const active = b.sprints.find((s) => s.state === "active")!;
+  const r = await data.completeSprint(sam, active.id, "backlog"); assert.equal(r.ok, false);
+});
+
+console.log("column grants and guards (direct SQL as a signed-in user)");
+await t("org owner can't change their own plan or seat limit", async () => {
+  await rejects(asUser(priya, (tx) => tx`update orgs set plan = 'business', seat_limit = 9999 where slug = 'acme-studio'`), /permission denied/);
+});
+await t("member can't flip a sprint's state directly", async () => {
+  await rejects(asUser(sam, (tx) => tx`update sprints set state = 'closed', completed_at = now() where state = 'active'`), /permission denied/);
+});
+await t("even an admin can't flip state outside the RPC", async () => {
+  await rejects(asUser(priya, (tx) => tx`update sprints set state = 'closed', completed_at = now() where state = 'active'`), /permission denied/);
+});
+await t("member can't rewrite item numbers or org", async () => {
+  await rejects(asUser(sam, (tx) => tx`update work_items set number = 999 where number = 4`), /permission denied/);
+});
+await t("nobody can edit someone else's email on profiles", async () => {
+  await rejects(asUser(sam, (tx) => tx`update profiles set email = 'x@y.z' where id = ${sam}`), /permission denied/);
+});
+
+console.log("behaviour");
+await t("new items get the next key in their space", async () => {
+  const web = await data.getSpaceContext(sam, "WEB"); assert.ok(typeof web !== "string");
+  const a = await data.createWorkItem(sam, { spaceId: web.space.id, summary: "Key test A" });
+  const b = await data.createWorkItem(sam, { spaceId: web.space.id, summary: "Key test B" });
+  assert.ok(a.ok && b.ok); assert.equal(b.data.number, a.data.number + 1); assert.match(a.data.key, /^WEB-\d+$/);
+});
+await t("soft delete hides the item and restore brings it back", async () => {
+  const web = await data.getSpaceContext(sam, "WEB"); assert.ok(typeof web !== "string");
+  const a = await data.createWorkItem(sam, { spaceId: web.space.id, summary: "Delete me" }); assert.ok(a.ok);
+  assert.ok((await data.deleteWorkItem(sam, a.data.id)).ok);
+  assert.equal(await data.getItemDetail(sam, a.data.key), "not_found");
+  assert.ok((await data.deleteWorkItem(sam, a.data.id, true)).ok);
+  assert.notEqual(await data.getItemDetail(sam, a.data.key), "not_found");
+});
+await t("sub-tasks follow their parent into a sprint", async () => {
+  const b = await data.getBacklog(sam, "WEB"); assert.ok(typeof b !== "string");
+  const future = b.sprints.find((s) => s.state === "future")!;
+  const story = await data.createWorkItem(sam, { spaceId: b.ctx.space.id, summary: "Parent story", typeId: b.ctx.types.find((x) => x.name === "Story")!.id });
+  assert.ok(story.ok);
+  const sub = await data.createWorkItem(sam, { spaceId: b.ctx.space.id, summary: "Child", typeId: b.ctx.types.find((x) => x.level === -1)!.id, parentId: story.data.id });
+  assert.ok(sub.ok);
+  assert.ok((await data.rankItems(sam, [story.data.id], null, null, future.id)).ok);
+  const d = await data.getItemDetail(sam, sub.data.key); assert.ok(typeof d !== "string"); assert.equal(d.item.sprintId, future.id);
+});
+await t("orphan sub-task is rejected with a readable message", async () => {
+  const web = await data.getSpaceContext(sam, "WEB"); assert.ok(typeof web !== "string");
+  const r = await data.createWorkItem(sam, { spaceId: web.space.id, summary: "x", typeId: web.types.find((x) => x.level === -1)!.id });
+  assert.equal(r.ok, false); assert.match(!r.ok ? r.error : "", /sub-task needs a parent/i);
+});
+await t("conflict check: stale updatedAt is refused", async () => {
+  const d = await data.getItemDetail(sam, "WEB-8"); assert.ok(typeof d !== "string");
+  assert.ok((await data.updateWorkItem(sam, d.item.id, { summary: "Cache shipping quotes for 10 minutes" }, d.item.updatedAt)).ok);
+  const stale = await data.updateWorkItem(sam, d.item.id, { summary: "older edit" }, d.item.updatedAt);
+  assert.equal(stale.ok, false);
+});
+await t("mention creates a notification for the other person only", async () => {
+  const d = await data.getItemDetail(sam, "WEB-8"); assert.ok(typeof d !== "string");
+  assert.ok((await data.addComment(sam, d.item.id, "Can you look, @Lena Fischer?")).ok);
+  const lena = id("lena@acme.test");
+  const n = await data.listNotifications(lena); assert.ok(n.some((x) => x.kind === "mention" && x.itemKey === "WEB-8"));
+});
+await t("sprint completion blocked by open sub-task, then completes and carries over", async () => {
+  const b = await data.getBacklog(priya, "WEB"); assert.ok(typeof b !== "string");
+  const active = b.sprints.find((s) => s.state === "active")!;
+  const parent = active.items.find((i) => i.key === "WEB-4")!;
+  const done = b.ctx.statuses.find((s) => s.category === "done")!;
+  assert.ok((await data.updateWorkItem(priya, parent.id, { statusId: done.id })).ok);
+  const blocked = await data.completeSprint(priya, active.id, "new");
+  assert.equal(blocked.ok, false); assert.match(!blocked.ok ? blocked.error : "", /WEB-4/);
+  const sub = await data.getItemDetail(priya, "WEB-6"); assert.ok(typeof sub !== "string");
+  assert.ok((await data.updateWorkItem(priya, sub.item.id, { statusId: done.id })).ok);
+  const r = await data.completeSprint(priya, active.id, "new"); assert.ok(r.ok, !r.ok ? r.error : "");
+  assert.ok(r.data.carriedOver > 0);
+  const b2 = await data.getBacklog(priya, "WEB"); assert.ok(typeof b2 !== "string");
+  assert.ok(!b2.sprints.some((s) => s.state === "active"));
+});
+await t("rate limit trips after the limit", async () => {
+  const hits = await asUser(sam, async (tx) => { const out: boolean[] = []; for (let i = 0; i < 4; i++) out.push((await tx<{ ok: boolean }[]>`select hit_rate_limit('test', 3, 60) as ok`)[0].ok); return out; });
+  assert.deepEqual(hits, [true, true, true, false]);
+});
+await t("account deletion is blocked for a sole owner with teammates", async () => {
+  const r = await data.prepareAccountDeletion(priya); assert.equal(r.ok, false);
+});
+await t("account deletion removes a solo team entirely", async () => {
+  const r = await data.prepareAccountDeletion(olu); assert.ok(r.ok); assert.equal(r.data.deletedOrgs, 1);
+  await data.deleteAuthUserLocally(olu);
+  const left = await asService((tx) => tx`select 1 from profiles where id = ${olu} union all select 1 from orgs where id = ${org2.data.id} union all select 1 from work_items where org_id = ${org2.data.id}`);
+  assert.equal(left.length, 0);
+});
+
+console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);
+await sql().end();

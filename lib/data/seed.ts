@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { generateNKeysBetween } from "fractional-indexing";
 import type * as T from "./types";
-import type { Store } from "./fake";
+
+export type Store = {
+  users: T.User[]; orgs: T.Org[]; orgMembers: T.OrgMember[]; invites: T.Invite[];
+  spaces: T.Space[]; spaceMembers: T.SpaceMember[]; workTypes: T.WorkType[]; statuses: T.Status[];
+  boards: T.Board[]; columns: T.BoardColumn[]; sprints: T.Sprint[]; items: T.WorkItem[];
+  sprintItems: T.SprintItem[]; comments: T.Comment[]; events: T.ItemEvent[];
+  watchers: { workItemId: string; userId: string }[]; notifications: T.Notification[];
+  nextEventId: number;
+};
 
 /** Demo workspace. All names and copy are invented for this app. */
 export function seed(): Store {
@@ -119,7 +127,7 @@ export function seed(): Store {
   s.notifications.push(
     { id: randomUUID(), userId: priya.id, orgId: org.id, workItemId: bug.id, actorId: sam.id, kind: "mention", text: `mentioned you on ${bug.key}`, readAt: null, createdAt: iso(-0.3) },
     { id: randomUUID(), userId: priya.id, orgId: org.id, workItemId: w["Turn on two-step sign-in for staff accounts"].id, actorId: lena.id, kind: "status", text: `moved ${w["Turn on two-step sign-in for staff accounts"].key} to In Progress`, readAt: null, createdAt: iso(-1) },
-    { id: randomUUID(), userId: priya.id, orgId: org.id, workItemId: null, actorId: priya.id === ana.id ? null : ana.id, kind: "sprint", text: `started ${s1.name}`, readAt: iso(-5), createdAt: iso(-6) },
+    { id: randomUUID(), userId: priya.id, orgId: org.id, workItemId: null, actorId: ana.id, kind: "sprint", text: `started ${s1.name}`, readAt: iso(-5), createdAt: iso(-6) },
   );
 
   // ---------------- MOB: kanban

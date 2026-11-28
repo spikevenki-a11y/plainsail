@@ -1,3 +1,3 @@
-// The one import screens use. Swap "./fake" for "./supabase" in /replica-backend; signatures stay the same.
-export * from "./fake";
+// The one import screens use: the Postgres layer (row level security on every query).
+export * from "./pg";
 export type * from "./types";

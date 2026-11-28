@@ -1,0 +1,705 @@
+import "server-only";
+import { randomBytes, createHash } from "node:crypto";
+import { generateNKeysBetween } from "fractional-indexing";
+import type * as T from "./types";
+import { asService, asUser, friendly, type Tx } from "./db";
+import { suggestKey } from "../keys";
+
+/*
+ * Postgres data layer. Same functions and shapes as the fake layer the screens were built on.
+ * Reads and writes run asUser() so row level security applies; rules live in the database
+ * (triggers, RPCs, column grants) and are mirrored here only to give friendly messages early.
+ */
+
+export { suggestKey };
+const ok = <D>(data: D): T.Result<D> => ({ ok: true, data });
+const fail = (error: string): T.Result<never> => ({ ok: false, error });
+async function guard<D>(fn: () => Promise<T.Result<D>>): Promise<T.Result<D>> {
+  try { return await fn(); } catch (e) { return fail(friendly(e)); }
+}
+const canWrite = (r: T.SpaceRole | null) => r === "admin" || r === "member";
+
+// ---------------------------------------------------------------- row → view helpers
+const userCols = (tx: Tx, alias: string) =>
+  tx.unsafe(`case when ${alias}.id is null then null else jsonb_build_object('id', ${alias}.id, 'displayName', ${alias}.display_name, 'email', coalesce(${alias}.email, ''), 'avatarUrl', ${alias}.avatar_url, 'timeZone', ${alias}.time_zone) end`);
+
+/** Items with everything a row, card or panel shows. `where` is a fragment on alias wi. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Frag = any; // a postgres.js query fragment
+function items(tx: Tx, where: Frag, order?: Frag) {
+  return tx<T.ItemView[]>`
+    select wi.id, wi.org_id, wi.space_id, wi.number, sp.key || '-' || wi.number as key,
+      wi.type_id, wi.status_id, wi.parent_id, wi.sprint_id, wi.summary, wi.description_text as description,
+      wi.priority, wi.assignee_id, wi.reporter_id, wi.points::float8 as points, wi.start_date::text as start_date,
+      wi.due_date::text as due_date, wi.labels, wi.rank, wi.flagged, wi.resolved_at, wi.deleted_at, wi.created_at, wi.updated_at,
+      jsonb_build_object('id', wt.id, 'spaceId', wt.space_id, 'name', wt.name, 'level', wt.level, 'icon', wt.icon, 'position', wt.position) as type,
+      jsonb_build_object('id', st.id, 'spaceId', st.space_id, 'name', st.name, 'category', st.category, 'position', st.position) as status,
+      ${userCols(tx, "a")} as assignee, ${userCols(tx, "r")} as reporter,
+      case when p.id is null then null else jsonb_build_object('id', p.id, 'key', psp.key || '-' || p.number, 'summary', p.summary) end as parent,
+      case when pt.level = 1 then jsonb_build_object('id', p.id, 'key', psp.key || '-' || p.number, 'summary', p.summary)
+           when gpt.level = 1 then jsonb_build_object('id', gp.id, 'key', gpsp.key || '-' || gp.number, 'summary', gp.summary) end as epic,
+      (select count(*) from work_items c where c.parent_id = wi.id and c.deleted_at is null)::int as child_count,
+      (select count(*) from work_items c join statuses cs on cs.id = c.status_id where c.parent_id = wi.id and c.deleted_at is null and cs.category = 'done')::int as child_done
+    from work_items wi
+    join spaces sp on sp.id = wi.space_id
+    join work_types wt on wt.id = wi.type_id
+    join statuses st on st.id = wi.status_id
+    left join profiles a on a.id = wi.assignee_id
+    left join profiles r on r.id = wi.reporter_id
+    left join work_items p on p.id = wi.parent_id
+    left join spaces psp on psp.id = p.space_id
+    left join work_types pt on pt.id = p.type_id
+    left join work_items gp on gp.id = p.parent_id
+    left join spaces gpsp on gpsp.id = gp.space_id
+    left join work_types gpt on gpt.id = gp.type_id
+    where wi.deleted_at is null and ${where}
+    order by ${order ?? tx`wi.rank`}`;
+}
+
+async function spaceRole(tx: Tx, spaceId: string): Promise<T.SpaceRole | null> {
+  const [r] = await tx<{ role: T.SpaceRole | null }[]>`select space_role(${spaceId}) as role`;
+  return r?.role ?? null;
+}
+
+async function ctxFor(tx: Tx, space: T.Space): Promise<T.SpaceContext | null> {
+  const role = await spaceRole(tx, space.id);
+  if (!role) return null;
+  const [org] = await tx<T.Org[]>`select id, name, slug, plan, seat_limit from orgs where id = ${space.orgId}`;
+  const types = await tx<T.WorkType[]>`select id, space_id, name, level, icon, position from work_types where space_id = ${space.id} order by position`;
+  const statuses = await tx<T.Status[]>`select id, space_id, name, category, position from statuses where space_id = ${space.id} order by position`;
+  const [board] = await tx<T.Board[]>`select id, space_id, name, next_sprint_no from boards where space_id = ${space.id} order by created_at limit 1`;
+  const columns = await tx<T.BoardColumn[]>`
+    select c.id, c.board_id, c.name, c.position, c.wip_max,
+      coalesce(array_agg(cs.status_id order by s.position) filter (where cs.status_id is not null), '{}') as status_ids
+    from board_columns c left join column_statuses cs on cs.column_id = c.id left join statuses s on s.id = cs.status_id
+    where c.board_id = ${board.id} group by c.id order by c.position`;
+  // org members who can see the space (guests only if added to it)
+  const people = await tx<T.User[]>`
+    select p.id, p.display_name, coalesce(p.email, '') as email, p.avatar_url, p.time_zone
+    from org_members om join profiles p on p.id = om.user_id
+    where om.org_id = ${space.orgId}
+      and (om.role <> 'guest' or exists (select 1 from space_members sm where sm.space_id = ${space.id} and sm.user_id = om.user_id))
+    order by p.display_name`;
+  return { space, org, role, types, statuses, board, columns, people };
+}
+
+const spaceCols = (tx: Tx) => tx`s.id, s.org_id, s.key, s.name, s.kind, s.access, s.lead_id, s.next_number, s.enforce_transitions, s.created_at, s.updated_at`;
+async function spaceByKey(tx: Tx, key: string) {
+  // RLS on spaces already limits this to spaces the user can read; a key alone can exist in two orgs
+  const rows = await tx<T.Space[]>`select ${spaceCols(tx)} from spaces s where s.key = ${key.toUpperCase()} order by s.created_at limit 1`;
+  return rows[0] ?? null;
+}
+/** Distinguish "doesn't exist in your orgs" from "exists but you can't see it" (private space). */
+async function spaceExistsInMyOrgs(uid: string, key: string) {
+  return asService(async (tx) => (await tx`
+    select 1 from spaces s join org_members om on om.org_id = s.org_id and om.user_id = ${uid} where s.key = ${key.toUpperCase()} limit 1`).length > 0);
+}
+
+// ---------------------------------------------------------------- reads
+export async function getUser(uid: string): Promise<T.User | null> {
+  const [u] = await asUser(uid, (tx) => tx<T.User[]>`select id, display_name, coalesce(email, '') as email, avatar_url, time_zone from profiles where id = ${uid}`);
+  return u ?? null;
+}
+export async function getUserByEmail(email: string): Promise<T.User | null> {
+  const [u] = await asService((tx) => tx<T.User[]>`select id, display_name, coalesce(email, '') as email, avatar_url, time_zone from profiles where lower(email) = lower(${email})`);
+  return u ?? null;
+}
+/** Dev-only demo login list (gated by the caller). */
+export async function listDemoUsers() {
+  return asService((tx) => tx<(T.User & { role: T.OrgRole | null })[]>`
+    select p.id, p.display_name, coalesce(p.email, '') as email, p.avatar_url, p.time_zone,
+      (select role from org_members om where om.user_id = p.id order by created_at limit 1) as role
+    from profiles p where p.email like '%@acme.test' order by p.created_at, p.display_name limit 6`);
+}
+export async function listOrgs(uid: string) {
+  return asUser(uid, (tx) => tx<(T.Org & { role: T.OrgRole })[]>`
+    select o.id, o.name, o.slug, o.plan, o.seat_limit, om.role from org_members om join orgs o on o.id = om.org_id
+    where om.user_id = ${uid} order by om.created_at`);
+}
+export async function listSpaces(uid: string, orgId: string) {
+  return asUser(uid, async (tx) => {
+    const rows = await tx<(T.Space & { lead: T.User | null; role: T.SpaceRole; itemCount: number })[]>`
+      select ${spaceCols(tx)}, ${userCols(tx, "l")} as lead, space_role(s.id) as role,
+        (select count(*) from work_items w where w.space_id = s.id and w.deleted_at is null)::int as item_count
+      from spaces s left join profiles l on l.id = s.lead_id
+      where s.org_id = ${orgId} and s.archived_at is null order by s.name`;
+    return rows;
+  });
+}
+export async function getSpaceContext(uid: string, key: string): Promise<T.SpaceContext | "not_found" | "forbidden"> {
+  const ctx = await asUser(uid, async (tx) => { const sp = await spaceByKey(tx, key); return sp ? ctxFor(tx, sp) : null; });
+  if (ctx) return ctx;
+  return (await spaceExistsInMyOrgs(uid, key)) ? "forbidden" : "not_found";
+}
+
+export async function getBacklog(uid: string, key: string): Promise<T.BacklogView | "not_found" | "forbidden"> {
+  const ctx = await getSpaceContext(uid, key);
+  if (typeof ctx === "string") return ctx;
+  return asUser(uid, async (tx) => {
+    const all = await items(tx, tx`wi.space_id = ${ctx.space.id}`);
+    const top = all.filter((i) => i.type.level === 0);
+    const lastCol = new Set(ctx.columns.at(-1)?.statusIds ?? []);
+    const sprints = await tx<T.Sprint[]>`
+      select id, board_id, name, goal, state, start_at, end_at, completed_at, position from sprints
+      where board_id = ${ctx.board.id} and state <> 'closed' order by (state = 'active') desc, position, created_at`;
+    return {
+      ctx,
+      sprints: sprints.map((sp) => ({ ...sp, items: top.filter((i) => i.sprintId === sp.id) })),
+      // backlog = not in a sprint, not done (status not in the last column), not a sub-task
+      backlog: top.filter((i) => !i.sprintId && !lastCol.has(i.statusId)),
+      epics: all.filter((i) => i.type.level === 1),
+    };
+  });
+}
+
+export async function getBoard(uid: string, key: string): Promise<T.BoardView | "not_found" | "forbidden"> {
+  const ctx = await getSpaceContext(uid, key);
+  if (typeof ctx === "string") return ctx;
+  return asUser(uid, async (tx) => {
+    const sprints = await tx<T.Sprint[]>`select id, board_id, name, goal, state, start_at, end_at, completed_at, position from sprints where board_id = ${ctx.board.id} and state <> 'closed' order by position, created_at`;
+    const sprint = ctx.space.kind === "scrum" ? sprints.find((s) => s.state === "active") ?? null : null;
+    let list: T.ItemView[] = [];
+    if (ctx.space.kind === "scrum") { if (sprint) list = await items(tx, tx`wi.sprint_id = ${sprint.id} and wt.level <= 0`); }
+    else list = await items(tx, tx`wi.space_id = ${ctx.space.id} and wt.level <= 0 and (wi.resolved_at is null or wi.resolved_at > now() - interval '14 days')`);
+    return { ctx, sprint, items: list, nextSprints: sprints.filter((s) => s.state === "future") };
+  });
+}
+
+export async function listItems(uid: string, key: string) {
+  const ctx = await getSpaceContext(uid, key);
+  if (typeof ctx === "string") return ctx;
+  const list = await asUser(uid, (tx) => items(tx, tx`wi.space_id = ${ctx.space.id}`, tx`wi.number desc`));
+  return { ctx, items: list };
+}
+
+export async function getItemDetail(uid: string, itemKey: string): Promise<T.ItemDetail | "not_found" | "forbidden"> {
+  const m = itemKey.toUpperCase().match(/^([A-Z][A-Z0-9]{1,9})-(\d{1,9})$/);
+  if (!m) return "not_found";
+  const ctx = await getSpaceContext(uid, m[1]);
+  if (typeof ctx === "string") return ctx;
+  return asUser(uid, async (tx) => {
+    const [item] = await items(tx, tx`wi.space_id = ${ctx.space.id} and wi.number = ${Number(m[2])}`);
+    if (!item) return "not_found" as const;
+    const children = await items(tx, tx`wi.parent_id = ${item.id}`);
+    const comments = await tx<(T.Comment & { author: T.User | null })[]>`
+      select c.id, c.work_item_id, c.author_id, c.body_text as body, c.created_at, c.edited_at, ${userCols(tx, "a")} as author
+      from comments c left join profiles a on a.id = c.author_id where c.work_item_id = ${item.id} order by c.created_at`;
+    const events = await tx<(T.ItemEvent & { actor: T.User | null })[]>`
+      select e.id::int as id, e.work_item_id, e.actor_id, e.field, e.from_value as from, e.to_value as to, e.created_at, ${userCols(tx, "a")} as actor
+      from item_events e left join profiles a on a.id = e.actor_id where e.work_item_id = ${item.id} order by e.id desc limit 200`;
+    // events store ids; show names
+    const ids = [...new Set(events.flatMap((e) => ["status", "assignee", "sprint", "parent"].includes(e.field) ? [e.from, e.to] : []).filter((x): x is string => !!x && /^[0-9a-f-]{36}$/.test(x)))];
+    const names = new Map<string, string>();
+    if (ids.length) {
+      const rows = await tx<{ id: string; label: string }[]>`
+        select id, name as label from statuses where id = any(${ids}::uuid[])
+        union all select id, display_name from profiles where id = any(${ids}::uuid[])
+        union all select id, name from sprints where id = any(${ids}::uuid[])
+        union all select w.id, s.key || '-' || w.number from work_items w join spaces s on s.id = w.space_id where w.id = any(${ids}::uuid[])`;
+      rows.forEach((r) => names.set(r.id, r.label));
+    }
+    const pr = ["Highest", "High", "Medium", "Low", "Lowest"];
+    const label = (f: string, v: string | null) => (v == null ? null : f === "priority" ? pr[Number(v) - 1] ?? v : names.get(v) ?? (/^[0-9a-f-]{36}$/.test(v) ? "(removed)" : v));
+    const history = events.map((e) => ({ ...e, field: e.field === "due_date" ? "dueDate" : e.field, from: label(e.field, e.from), to: label(e.field, e.to) }));
+    const sprints = await tx<T.Sprint[]>`
+      select id, board_id, name, goal, state, start_at, end_at, completed_at, position from sprints
+      where board_id = ${ctx.board.id} and (state <> 'closed' or id = ${item.sprintId}) order by position`;
+    const epics = await items(tx, tx`wi.space_id = ${ctx.space.id} and wt.level = 1`);
+    const [w] = await tx`select 1 from watchers where work_item_id = ${item.id} and user_id = ${uid}`;
+    return { item, children, comments, history, ctx, sprints, epics, watching: !!w };
+  });
+}
+
+export async function getSprintSummary(uid: string, sprintId: string): Promise<T.Result<T.SprintSummary>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const [sprint] = await tx<T.Sprint[]>`select id, board_id, name, goal, state, start_at, end_at, completed_at, position from sprints where id = ${sprintId}`;
+    if (!sprint) return fail("Sprint not found.");
+    const [c] = await tx<{ done: number; open: number }[]>`
+      select count(*) filter (where st.category = 'done')::int as done, count(*) filter (where st.category <> 'done')::int as open
+      from work_items wi join work_types wt on wt.id = wi.type_id join statuses st on st.id = wi.status_id
+      where wi.sprint_id = ${sprintId} and wi.deleted_at is null and wt.level = 0`;
+    const blockers = await tx<{ key: string }[]>`
+      select distinct sp.key || '-' || p.number as key
+      from work_items p join statuses ps on ps.id = p.status_id and ps.category = 'done'
+      join work_items ch on ch.parent_id = p.id and ch.deleted_at is null
+      join statuses cs on cs.id = ch.status_id and cs.category <> 'done'
+      join spaces sp on sp.id = p.space_id
+      where p.sprint_id = ${sprintId} and p.deleted_at is null`;
+    return ok({ sprint, done: c.done, open: c.open, blockers: blockers.map((b) => b.key) });
+  }));
+}
+
+export async function forYou(uid: string) {
+  const orgs = await listOrgs(uid);
+  if (!orgs.length) return null;
+  const org = orgs[0];
+  const spaces = await listSpaces(uid, org.id);
+  return asUser(uid, async (tx) => ({
+    org, spaces,
+    assigned: await items(tx, tx`wi.org_id = ${org.id} and wi.assignee_id = ${uid} and st.category <> 'done'`, tx`wi.priority, wi.updated_at desc`),
+    recent: await items(tx, tx`wi.org_id = ${org.id} and wi.updated_at > now() - interval '30 days'`, tx`wi.updated_at desc limit 12`),
+  }));
+}
+
+/** Our query language (not JQL): free text plus field:value. Compiled to parameterised SQL. */
+export async function search(uid: string, q: string): Promise<T.Result<{ items: T.ItemView[]; terms: string[] }>> {
+  const tokens = q.match(/(\w+:"[^"]*"|\w+:\S+|"[^"]*"|\S+)/g) ?? [];
+  const known = ["status", "assignee", "type", "space", "label", "priority", "sprint"];
+  const filters: [string, string][] = []; const text: string[] = [];
+  for (const t of tokens) {
+    const m = t.match(/^(\w+):(.*)$/);
+    if (m) {
+      if (!known.includes(m[1].toLowerCase())) return fail(`Unknown field “${m[1]}”. Try: ${known.join(", ")}.`);
+      filters.push([m[1].toLowerCase(), m[2].replace(/^"|"$/g, "").toLowerCase()]);
+    } else text.push(t.replace(/^"|"$/g, ""));
+  }
+  const orgs = await listOrgs(uid);
+  if (!orgs.length) return ok({ items: [], terms: [] });
+  return guard(() => asUser(uid, async (tx) => {
+    let where: Frag = tx`wi.org_id = ${orgs[0].id}`;
+    const pr = ["highest", "high", "medium", "low", "lowest"];
+    for (const [f, v] of filters) {
+      const like = `%${v.replace(/[%_\\]/g, "\\$&")}%`;
+      const c =
+        f === "status" ? tx`(lower(st.name) = ${v} or st.category = ${v.replace(/\s+/g, "_")})`
+        : f === "assignee" ? (v === "me" ? tx`wi.assignee_id = ${uid}` : v === "none" ? tx`wi.assignee_id is null` : tx`lower(a.display_name) like ${like}`)
+        : f === "type" ? tx`lower(wt.name) like ${v.replace(/[%_\\]/g, "\\$&") + "%"}`
+        : f === "space" ? tx`lower(sp.key) = ${v}`
+        : f === "label" ? tx`exists (select 1 from unnest(wi.labels) l where lower(l) = ${v})`
+        : f === "priority" ? tx`wi.priority = ${pr.includes(v) ? pr.indexOf(v) + 1 : Number(v) || 0}`
+        : v === "none" ? tx`wi.sprint_id is null` : v === "active" ? tx`exists (select 1 from sprints s2 where s2.id = wi.sprint_id and s2.state = 'active')` : tx`false`;
+      where = tx`${where} and ${c}`;
+    }
+    if (text.length) where = tx`${where} and (wi.search @@ websearch_to_tsquery('simple', ${text.join(" ")}) or (sp.key || '-' || wi.number) = ${text.join(" ").toUpperCase()})`;
+    const found = await items(tx, where, tx`wi.updated_at desc limit 200`);
+    return ok({ items: found, terms: text });
+  }));
+}
+
+export async function listNotifications(uid: string) {
+  return asUser(uid, (tx) => tx<(T.Notification & { actor: T.User | null; itemKey: string | null })[]>`
+    select n.id, n.user_id, n.org_id, n.work_item_id, n.actor_id, n.kind, coalesce(n.payload ->> 'text', '') as text, n.read_at, n.created_at,
+      ${userCols(tx, "a")} as actor, (select s.key || '-' || w.number from work_items w join spaces s on s.id = w.space_id where w.id = n.work_item_id) as item_key
+    from notifications n left join profiles a on a.id = n.actor_id
+    where n.user_id = ${uid} order by n.created_at desc limit 30`);
+}
+
+export async function listPeople(uid: string, orgId: string) {
+  return asUser(uid, async (tx) => {
+    const [me] = await tx<{ role: T.OrgRole | null }[]>`select org_role(${orgId}) as role`;
+    if (!me?.role) return null;
+    const members = await tx<(T.OrgMember & { user: T.User })[]>`
+      select om.org_id, om.user_id, om.role, jsonb_build_object('id', p.id, 'displayName', p.display_name, 'email', coalesce(p.email, ''), 'avatarUrl', p.avatar_url, 'timeZone', p.time_zone) as user
+      from org_members om join profiles p on p.id = om.user_id where om.org_id = ${orgId} order by om.created_at`;
+    // invites are admin-only under RLS; members simply see none
+    const invites = await tx<T.Invite[]>`select id, org_id, email, role, created_at, accepted_at from invites where org_id = ${orgId} and accepted_at is null order by created_at`;
+    return { members, invites, myRole: me.role };
+  });
+}
+
+// ---------------------------------------------------------------- tenancy writes
+/** Called after every sign-in: makes sure a profile exists and accepts pending invites for a verified email. */
+export async function onSignIn(user: { id: string; email: string; name?: string | null }) {
+  return asService(async (tx) => {
+    await tx`insert into profiles (id, display_name, email) values (${user.id}, ${user.name || user.email.split("@")[0]}, ${user.email})
+             on conflict (id) do update set email = excluded.email`;
+    const invites = await tx<{ id: string; orgId: string; role: T.OrgRole }[]>`
+      select id, org_id, role from invites where lower(email) = lower(${user.email}) and accepted_at is null and expires_at > now()`;
+    for (const inv of invites) {
+      await tx`insert into org_members (org_id, user_id, role) values (${inv.orgId}, ${user.id}, ${inv.role}) on conflict do nothing`;
+      await tx`update invites set accepted_at = now() where id = ${inv.id}`;
+    }
+    return invites.length;
+  });
+}
+
+/** Dev-only sign-up (demo login). Real sign-up goes through Supabase Auth. */
+export async function signUp(displayName: string, email: string): Promise<T.Result<T.User>> {
+  return guard(() => asService(async (tx) => {
+    const [exists] = await tx`select 1 from auth.users where lower(email) = lower(${email})`;
+    if (exists) return fail("An account with that email already exists. Sign in instead.");
+    const [u] = await tx<{ id: string }[]>`insert into auth.users (id, email, raw_user_meta_data) values (gen_random_uuid(), ${email}, ${tx.json({ full_name: displayName })}) returning id`;
+    const user = { id: u.id, displayName, email, timeZone: "UTC" } as T.User;
+    await tx`update profiles set display_name = ${displayName} where id = ${u.id}`;
+    return ok(user);
+  })).then(async (r) => { if (r.ok) await onSignIn({ id: r.data.id, email, name: displayName }); return r; });
+}
+
+export async function createOrg(uid: string, name: string): Promise<T.Result<T.Org>> {
+  return guard(() => asService(async (tx) => {
+    let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "team";
+    while (slug.length < 3) slug += "x";
+    const base = slug; let n = 1;
+    while ((await tx`select 1 from orgs where slug = ${slug}`).length) slug = `${base}-${++n}`;
+    const [org] = await tx<T.Org[]>`insert into orgs (name, slug, created_by) values (${name}, ${slug}, ${uid}) returning id, name, slug, plan, seat_limit`;
+    await tx`insert into org_members (org_id, user_id, role) values (${org.id}, ${uid}, 'owner')`;
+    return ok(org);
+  }));
+}
+
+export async function keyAvailable(uid: string, orgId: string, key: string): Promise<T.Result<{ available: boolean; suggestion?: string }>> {
+  const k = key.toUpperCase();
+  if (!/^[A-Z][A-Z0-9]{1,9}$/.test(k)) return fail("Use 2–10 letters or digits, starting with a letter.");
+  return guard<{ available: boolean; suggestion?: string }>(() => asUser(uid, async (tx) => {
+    const [r] = await tx<{ role: string | null }[]>`select org_role(${orgId}) as role`;
+    if (!r?.role) return fail("You’re not in that team.");
+    // keys must be unique across the org, including private spaces this user can't see
+    const taken = async (x: string) => (await asService((s) => s`select 1 from spaces where org_id = ${orgId} and key = ${x}`)).length > 0;
+    if (!(await taken(k))) return ok({ available: true });
+    let i = 2; while (await taken(`${k.slice(0, 9)}${i}`)) i++;
+    return ok({ available: false, suggestion: `${k.slice(0, 9)}${i}` });
+  }));
+}
+
+export async function createSpace(uid: string, orgId: string, input: { key: string; name: string; kind: "scrum" | "kanban" }): Promise<T.Result<T.Space>> {
+  const avail = await keyAvailable(uid, orgId, input.key);
+  if (!avail.ok) return avail;
+  if (!avail.data.available) return fail(`The key ${input.key.toUpperCase()} is already used. Try ${avail.data.suggestion}.`);
+  return guard(() => asUser(uid, async (tx) => {
+    const [r] = await tx<{ role: string | null }[]>`select org_role(${orgId}) as role`;
+    if (!r?.role || r.role === "guest") return fail("Only members can create spaces.");
+    const [{ id }] = await tx<{ id: string }[]>`select create_space(${orgId}, ${input.key}, ${input.name}, ${input.kind}) as id`;
+    const [sp] = await tx<T.Space[]>`select ${spaceCols(tx)} from spaces s where s.id = ${id}`;
+    return ok(sp);
+  }));
+}
+
+export async function inviteMembers(uid: string, orgId: string, emails: string[]): Promise<T.Result<{ invited: number; skipped: string[]; tokens: { email: string; token: string }[] }>> {
+  return guard(async () => {
+    const allowed = await asUser(uid, async (tx) => {
+      const [r] = await tx<{ role: string | null; ok: boolean }[]>`select org_role(${orgId}) as role, hit_rate_limit('invite', 30, 3600) as ok`;
+      return r.role === "owner" || r.role === "admin" ? (r.ok ? "yes" : "rate") : "no";
+    });
+    if (allowed === "no") return fail("Only admins can invite people.");
+    if (allowed === "rate") return fail("That’s a lot of invites in an hour. Try again later.");
+    return asService(async (tx) => {
+      const [org] = await tx<T.Org[]>`select id, name, slug, plan, seat_limit from orgs where id = ${orgId}`;
+      const [{ used }] = await tx<{ used: number }[]>`
+        select ((select count(*) from org_members where org_id = ${orgId}) + (select count(*) from invites where org_id = ${orgId} and accepted_at is null and expires_at > now()))::int as used`;
+      const skipped: string[] = []; const tokens: { email: string; token: string }[] = []; let invited = 0, newOnes = 0; // re-sends don't take a new seat
+      for (const raw of emails) {
+        const email = raw.trim().toLowerCase();
+        if (!email) continue;
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { skipped.push(`${email} (not an email)`); continue; }
+        if ((await tx`select 1 from org_members om join profiles p on p.id = om.user_id where om.org_id = ${orgId} and lower(p.email) = ${email}`).length) { skipped.push(`${email} (already a member)`); continue; }
+        const [open] = await tx<{ id: string }[]>`select id from invites where org_id = ${orgId} and lower(email) = ${email} and accepted_at is null and expires_at > now()`;
+        if (open) {
+          // already invited: send again with a fresh link (the old one stops working)
+          const token = randomBytes(24).toString("base64url");
+          await tx`update invites set token_hash = ${createHash("sha256").update(token).digest("hex")}, expires_at = now() + interval '7 days', invited_by = ${uid} where id = ${open.id}`;
+          tokens.push({ email, token }); invited++;
+          continue;
+        }
+        if (used + newOnes >= org.seatLimit) { skipped.push(`${email} (seat limit of ${org.seatLimit} reached)`); continue; }
+        await tx`delete from invites where org_id = ${orgId} and lower(email) = ${email} and accepted_at is null`; // expired leftovers
+        const token = randomBytes(24).toString("base64url");
+        await tx`insert into invites (org_id, email, role, token_hash, invited_by) values (${orgId}, ${email}, 'member', ${createHash("sha256").update(token).digest("hex")}, ${uid})`;
+        tokens.push({ email, token }); invited++; newOnes++;
+      }
+      return ok({ invited, skipped, tokens });
+    });
+  });
+}
+
+/** Invite link: the signed-in user joins if the invite is valid. Email must match (case-insensitive). */
+export async function acceptInvite(uid: string, token: string): Promise<T.Result<{ orgName: string }>> {
+  return guard(() => asService(async (tx) => {
+    const hash = createHash("sha256").update(token).digest("hex");
+    const [inv] = await tx<{ id: string; orgId: string; email: string; role: T.OrgRole; acceptedAt: string | null; expiresAt: string; orgName: string }[]>`
+      select i.id, i.org_id, i.email, i.role, i.accepted_at, i.expires_at, o.name as org_name from invites i join orgs o on o.id = i.org_id where i.token_hash = ${hash}`;
+    if (!inv) return fail("This invite link isn’t valid. Ask for a new one.");
+    if (inv.acceptedAt) return fail("This invite has already been used.");
+    if (Date.parse(inv.expiresAt) < Date.now()) return fail("This invite has expired. Ask for a new one.");
+    const [p] = await tx<{ email: string }[]>`select email from profiles where id = ${uid}`;
+    if (p?.email?.toLowerCase() !== inv.email.toLowerCase()) return fail(`This invite is for ${inv.email}. Sign in with that address to accept it.`);
+    await tx`insert into org_members (org_id, user_id, role) values (${inv.orgId}, ${uid}, ${inv.role}) on conflict do nothing`;
+    await tx`update invites set accepted_at = now() where id = ${inv.id}`;
+    return ok({ orgName: inv.orgName });
+  }));
+}
+
+// ---------------------------------------------------------------- notifications (service: one user writes for another)
+async function notify(rows: { userId: string; orgId: string; workItemId: string | null; actorId: string; kind: T.Notification["kind"]; text: string }[]) {
+  const list = rows.filter((r) => r.userId !== r.actorId);
+  if (!list.length) return;
+  await asService((tx) => tx`insert into notifications ${tx(list.map((r) => ({ user_id: r.userId, org_id: r.orgId, work_item_id: r.workItemId, actor_id: r.actorId, kind: r.kind, payload: tx.json({ text: r.text }) })))}`);
+}
+
+// ---------------------------------------------------------------- work item writes
+async function ranksBetween(tx: Tx, spaceId: string, prev: string | null, next: string | null, n = 1) {
+  // Ranks are global per space; the target list may be empty or have other lists' items between its
+  // neighbours. If the gap holds an existing rank, narrow to the gap between two adjacent ranks,
+  // which is always free.
+  const keys = generateNKeysBetween(prev, next, n);
+  const [clash] = await tx<{ rank: string }[]>`select rank from work_items where space_id = ${spaceId} and rank = any(${keys}::text[]) order by rank limit 1`;
+  if (!clash) return keys;
+  const [after] = await tx<{ rank: string }[]>`select rank from work_items where space_id = ${spaceId} and rank > ${clash.rank} order by rank limit 1`;
+  const upper = after && (next === null || after.rank < next) ? after.rank : next;
+  return generateNKeysBetween(clash.rank, upper, n);
+}
+const rankOf = async (tx: Tx, id: string | null | undefined) => (id ? (await tx<{ rank: string }[]>`select rank from work_items where id = ${id}`)[0]?.rank ?? null : null);
+
+export type CreateInput = {
+  spaceId: string; typeId?: string; summary: string; description?: string; statusId?: string; parentId?: string | null;
+  sprintId?: string | null; assigneeId?: string | null; priority?: T.Priority; points?: number | null; labels?: string[];
+  dueDate?: string | null; afterId?: string | null; position?: "top" | "bottom";
+};
+export async function createWorkItem(uid: string, input: CreateInput): Promise<T.Result<T.ItemView>> {
+  const r = await guard(() => asUser(uid, async (tx) => {
+    const role = await spaceRole(tx, input.spaceId);
+    if (!role) return fail("Space not found.");
+    if (!canWrite(role)) return fail("You can view this space but not add to it.");
+    const [rl] = await tx<{ ok: boolean }[]>`select hit_rate_limit('create_item', 120, 60) as ok`;
+    if (!rl.ok) return fail("You’re creating items very fast. Wait a moment and try again.");
+    const typeId = input.typeId ?? (await tx<{ id: string }[]>`select id from work_types where space_id = ${input.spaceId} and name = 'Task'`)[0]?.id;
+    const statusId = input.statusId ?? (await tx<{ id: string }[]>`
+      select cs.status_id as id from boards b join board_columns c on c.board_id = b.id join column_statuses cs on cs.column_id = c.id join statuses s on s.id = cs.status_id
+      where b.space_id = ${input.spaceId} order by c.position, s.position limit 1`)[0]?.id;
+    let sprintId = input.sprintId ?? null;
+    const [lvl] = await tx<{ level: number }[]>`select level from work_types where id = ${typeId}`;
+    if (input.parentId && lvl?.level === -1) sprintId = (await tx<{ sprintId: string | null }[]>`select sprint_id from work_items where id = ${input.parentId}`)[0]?.sprintId ?? null;
+    let prev: string | null = null, next: string | null = null;
+    if (input.afterId) {
+      prev = await rankOf(tx, input.afterId);
+      next = (await tx<{ rank: string }[]>`select rank from work_items where space_id = ${input.spaceId} and rank > ${prev} order by rank limit 1`)[0]?.rank ?? null;
+    } else if (input.position === "bottom") prev = (await tx<{ rank: string }[]>`select rank from work_items where space_id = ${input.spaceId} order by rank desc limit 1`)[0]?.rank ?? null;
+    else next = (await tx<{ rank: string }[]>`select rank from work_items where space_id = ${input.spaceId} order by rank limit 1`)[0]?.rank ?? null;
+    const [rank] = await ranksBetween(tx, input.spaceId, prev, next);
+    const [row] = await tx<{ id: string }[]>`
+      insert into work_items (org_id, space_id, number, type_id, status_id, parent_id, sprint_id, summary, description_text, priority, assignee_id, points, labels, due_date, rank)
+      values ('00000000-0000-0000-0000-000000000000', ${input.spaceId}, 0, ${typeId}, ${statusId}, ${input.parentId ?? null}, ${sprintId}, ${input.summary.trim()},
+              ${input.description ?? ""}, ${input.priority ?? 3}, ${input.assigneeId ?? null}, ${input.points ?? null}, ${input.labels ?? []}::text[], ${input.dueDate ?? null}, ${rank})
+      returning id`;
+    const [view] = await items(tx, tx`wi.id = ${row.id}`);
+    return ok(view);
+  }));
+  if (r.ok && r.data.assigneeId) await notify([{ userId: r.data.assigneeId, orgId: r.data.orgId, workItemId: r.data.id, actorId: uid, kind: "assigned", text: `assigned ${r.data.key} to you` }]);
+  return r;
+}
+
+export type ItemPatch = Partial<Pick<T.WorkItem, "summary" | "description" | "statusId" | "typeId" | "parentId" | "sprintId" | "assigneeId" | "priority" | "points" | "startDate" | "dueDate" | "labels" | "flagged">>;
+export async function updateWorkItem(uid: string, id: string, patch: ItemPatch, expectedUpdatedAt?: string): Promise<T.Result<T.ItemView>> {
+  let before: T.ItemView | undefined;
+  const r = await guard(() => asUser(uid, async (tx) => {
+    [before] = await items(tx, tx`wi.id = ${id}`);
+    if (!before) return fail("This item no longer exists.");
+    if (!canWrite(await spaceRole(tx, before.spaceId))) return fail("You can view this item but not edit it.");
+    const cols: Record<string, unknown> = {};
+    const map: [keyof ItemPatch, string][] = [["summary", "summary"], ["description", "description_text"], ["statusId", "status_id"], ["typeId", "type_id"], ["parentId", "parent_id"],
+      ["sprintId", "sprint_id"], ["assigneeId", "assignee_id"], ["priority", "priority"], ["points", "points"], ["startDate", "start_date"], ["dueDate", "due_date"], ["labels", "labels"], ["flagged", "flagged"]];
+    for (const [k, c] of map) if (k in patch && k !== "labels") cols[c] = k === "summary" ? String(patch.summary).trim() : patch[k];
+    if (patch.labels) await tx`update work_items set labels = ${patch.labels}::text[] where id = ${id}`;
+    if (!Object.keys(cols).length) { const [after] = await items(tx, tx`wi.id = ${id}`); return ok(after); }
+    const res = expectedUpdatedAt
+      ? await tx`update work_items set ${tx(cols)} where id = ${id} and date_trunc('milliseconds', updated_at) = ${expectedUpdatedAt}::timestamptz returning id`
+      : await tx`update work_items set ${tx(cols)} where id = ${id} returning id`;
+    if (!res.length) return fail("Someone else just changed this item. We’ve loaded their version. Try your change again.");
+    const [after] = await items(tx, tx`wi.id = ${id}`);
+    return ok(after);
+  }));
+  if (r.ok && before) {
+    const a = r.data, n: Parameters<typeof notify>[0] = [];
+    if (a.assigneeId && a.assigneeId !== before.assigneeId) n.push({ userId: a.assigneeId, orgId: a.orgId, workItemId: a.id, actorId: uid, kind: "assigned", text: `assigned ${a.key} to you` });
+    if (a.statusId !== before.statusId && a.reporterId) n.push({ userId: a.reporterId, orgId: a.orgId, workItemId: a.id, actorId: uid, kind: "status", text: `moved ${a.key} to ${a.status.name}` });
+    await notify(n);
+  }
+  return r;
+}
+
+export async function rankItems(uid: string, ids: string[], prevId: string | null, nextId: string | null, sprintId?: string | null): Promise<T.Result<{ ranks: string[] }>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const rows = await tx<{ id: string; spaceId: string }[]>`select id, space_id from work_items where id = any(${ids}::uuid[]) and deleted_at is null`;
+    if (!rows.length) return fail("Nothing to move.");
+    if (!canWrite(await spaceRole(tx, rows[0].spaceId))) return fail("You can view this space but not reorder it.");
+    const prev = await rankOf(tx, prevId), next = await rankOf(tx, nextId);
+    if (prev && next && prev >= next) return fail("The list changed while you were dragging. Try again.");
+    const ranks = await ranksBetween(tx, rows[0].spaceId, prev, next, ids.length);
+    for (const [i, itemId] of ids.entries()) {
+      if (sprintId !== undefined) await tx`update work_items set rank = ${ranks[i]}, sprint_id = ${sprintId} where id = ${itemId}`;
+      else await tx`update work_items set rank = ${ranks[i]} where id = ${itemId}`;
+    }
+    return ok({ ranks });
+  }));
+}
+
+export async function moveCard(uid: string, id: string, columnId: string, prevId: string | null, nextId: string | null): Promise<T.Result<T.ItemView>> {
+  const statuses = await asUser(uid, (tx) => tx<{ statusId: string }[]>`
+    select cs.status_id from column_statuses cs join statuses s on s.id = cs.status_id where cs.column_id = ${columnId} order by s.position`);
+  if (!statuses.length) return fail("No status is mapped to that column, so items can’t move there.");
+  const r = await rankItems(uid, [id], prevId, nextId);
+  if (!r.ok) return r;
+  const current = await asUser(uid, (tx) => tx<{ statusId: string }[]>`select status_id from work_items where id = ${id}`);
+  if (current[0] && !statuses.some((s) => s.statusId === current[0].statusId)) return updateWorkItem(uid, id, { statusId: statuses[0].statusId });
+  const [v] = await asUser(uid, (tx) => items(tx, tx`wi.id = ${id}`));
+  return v ? ok(v) : fail("This item no longer exists.");
+}
+
+export async function deleteWorkItem(uid: string, id: string, restore = false): Promise<T.Result<{ key: string }>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const [{ key }] = await tx<{ key: string }[]>`select set_work_item_deleted(${id}, ${!restore}) as key`;
+    return ok({ key });
+  }));
+}
+
+export async function addComment(uid: string, itemId: string, body: string): Promise<T.Result<T.Comment>> {
+  if (!body.trim()) return fail("Write something first.");
+  if (body.length > 10000) return fail("Comments are limited to 10,000 characters.");
+  let ctxInfo: { orgId: string; key: string; people: { id: string; displayName: string }[]; watchers: string[] } | undefined;
+  const r = await guard(() => asUser(uid, async (tx) => {
+    const [it] = await items(tx, tx`wi.id = ${itemId}`);
+    if (!it) return fail("This item no longer exists.");
+    if (!canWrite(await spaceRole(tx, it.spaceId))) return fail("You can view this item but not comment on it.");
+    const [rl] = await tx<{ ok: boolean }[]>`select hit_rate_limit('comment', 30, 60) as ok`;
+    if (!rl.ok) return fail("You’re commenting very fast. Wait a minute and try again.");
+    const [c] = await tx<T.Comment[]>`
+      insert into comments (work_item_id, author_id, body, body_text) values (${itemId}, ${uid}, ${tx.json({ type: "text", text: body.trim() })}, ${body.trim()})
+      returning id, work_item_id, author_id, body_text as body, created_at, edited_at`;
+    await tx`insert into watchers (work_item_id, user_id) values (${itemId}, ${uid}) on conflict do nothing`;
+    const people = await tx<{ id: string; displayName: string }[]>`select p.id, p.display_name from org_members om join profiles p on p.id = om.user_id where om.org_id = ${it.orgId}`;
+    const watchers = (await tx<{ userId: string }[]>`select user_id from watchers where work_item_id = ${itemId}`).map((w) => w.userId);
+    ctxInfo = { orgId: it.orgId, key: it.key, people, watchers };
+    return ok(c);
+  }));
+  if (r.ok && ctxInfo) {
+    const mentioned = ctxInfo.people.filter((p) => body.includes(`@${p.displayName}`));
+    await notify([
+      ...mentioned.map((p) => ({ userId: p.id, orgId: ctxInfo!.orgId, workItemId: itemId, actorId: uid, kind: "mention" as const, text: `mentioned you on ${ctxInfo!.key}` })),
+      ...ctxInfo.watchers.filter((w) => !mentioned.some((m) => m.id === w)).map((w) => ({ userId: w, orgId: ctxInfo!.orgId, workItemId: itemId, actorId: uid, kind: "comment" as const, text: `commented on ${ctxInfo!.key}` })),
+    ]);
+  }
+  return r;
+}
+
+export async function toggleWatch(uid: string, itemId: string): Promise<T.Result<{ watching: boolean }>> {
+  return guard<{ watching: boolean }>(() => asUser(uid, async (tx) => {
+    const del = await tx`delete from watchers where work_item_id = ${itemId} and user_id = ${uid} returning 1`;
+    if (del.length) return ok({ watching: false });
+    await tx`insert into watchers (work_item_id, user_id) values (${itemId}, ${uid})`;
+    return ok({ watching: true });
+  }));
+}
+
+export async function markNotificationsRead(uid: string, ids?: string[]) {
+  return guard(() => asUser(uid, async (tx) => {
+    if (ids) await tx`update notifications set read_at = now() where user_id = ${uid} and read_at is null and id = any(${ids}::uuid[])`;
+    else await tx`update notifications set read_at = now() where user_id = ${uid} and read_at is null`;
+    return ok(undefined);
+  }));
+}
+
+// ---------------------------------------------------------------- sprints
+export async function createSprint(uid: string, boardId: string): Promise<T.Result<T.Sprint>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const [b] = await tx<{ spaceId: string; key: string }[]>`select b.space_id, s.key from boards b join spaces s on s.id = b.space_id where b.id = ${boardId}`;
+    if (!b) return fail("Board not found.");
+    if (!canWrite(await spaceRole(tx, b.spaceId))) return fail("You can’t plan sprints in this space.");
+    // next_sprint_no isn't writable by members; read the highest number in use instead
+    const [{ n }] = await tx<{ n: number }[]>`
+      select greatest((select next_sprint_no from boards where id = ${boardId}),
+        coalesce((select max((regexp_match(name, ' Sprint (\\d+)$'))[1]::int) + 1 from sprints where board_id = ${boardId}), 1)) as n`;
+    const [sp] = await tx<T.Sprint[]>`
+      insert into sprints (board_id, name, position) values (${boardId}, ${`${b.key} Sprint ${n}`}, coalesce((select max(position) + 1 from sprints where board_id = ${boardId}), 0))
+      returning id, board_id, name, goal, state, start_at, end_at, completed_at, position`;
+    return ok(sp);
+  }));
+}
+export async function updateSprint(uid: string, sprintId: string, patch: { name?: string; goal?: string | null }): Promise<T.Result<T.Sprint>> {
+  if (patch.name !== undefined && !patch.name.trim()) return fail("Give the sprint a name.");
+  return guard(() => asUser(uid, async (tx) => {
+    const cols: Record<string, unknown> = {};
+    if (patch.name !== undefined) cols.name = patch.name.trim();
+    if (patch.goal !== undefined) cols.goal = patch.goal;
+    const [sp] = await tx<T.Sprint[]>`update sprints set ${tx(cols)} where id = ${sprintId} returning id, board_id, name, goal, state, start_at, end_at, completed_at, position`;
+    return sp ? ok(sp) : fail("You can’t edit this sprint (it may be closed).");
+  }));
+}
+export async function deleteSprint(uid: string, sprintId: string): Promise<T.Result<{ moved: number }>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const [s] = await tx<{ state: string; spaceId: string }[]>`select s.state, b.space_id from sprints s join boards b on b.id = s.board_id where s.id = ${sprintId}`;
+    if (!s) return fail("Sprint not found.");
+    if ((await spaceRole(tx, s.spaceId)) !== "admin") return fail("Only space admins can delete sprints.");
+    if (s.state !== "future") return fail("Only sprints that haven’t started can be deleted.");
+    const moved = await tx`update work_items set sprint_id = null where sprint_id = ${sprintId} returning 1`;
+    await tx`delete from sprints where id = ${sprintId}`;
+    return ok({ moved: moved.length });
+  }));
+}
+export async function startSprint(uid: string, sprintId: string, input: { name: string; goal: string | null; startAt: string; endAt: string }): Promise<T.Result<T.Sprint>> {
+  if (!input.name.trim()) return fail("Give the sprint a name.");
+  if (!(Date.parse(input.endAt) > Date.parse(input.startAt))) return fail("The end date must be after the start date.");
+  return guard(() => asUser(uid, async (tx) => {
+    const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from work_items where sprint_id = ${sprintId} and deleted_at is null`;
+    if (!n) return fail("Add at least one item to the sprint before starting it.");
+    await tx`select start_sprint(${sprintId}, ${input.name.trim()}, ${input.goal?.trim() || null}, ${input.startAt}, ${input.endAt})`;
+    const [sp] = await tx<T.Sprint[]>`select id, board_id, name, goal, state, start_at, end_at, completed_at, position from sprints where id = ${sprintId}`;
+    return ok(sp);
+  }));
+}
+export async function completeSprint(uid: string, sprintId: string, dest: string): Promise<T.Result<{ completed: number; carriedOver: number; destination: string }>> {
+  const summary = await getSprintSummary(uid, sprintId);
+  if (!summary.ok) return summary;
+  if (summary.data.blockers.length) return fail(`Finish or move the open sub-tasks under ${summary.data.blockers.join(", ")} first.`);
+  return guard(() => asUser(uid, async (tx) => {
+    const [{ r }] = await tx<{ r: { destination: string } }[]>`select complete_sprint(${sprintId}, ${dest}) as r`;
+    const destination = r.destination === "backlog" ? "Backlog" : (await tx<{ name: string }[]>`select name from sprints where id = ${r.destination}`)[0]?.name ?? "the next sprint";
+    return ok({ completed: summary.data.done, carriedOver: summary.data.open, destination });
+  }));
+}
+
+/** What the global Create dialog needs: every space this user can add to. */
+export async function createTargets(uid: string) {
+  const orgs = await listOrgs(uid);
+  if (!orgs.length) return [];
+  return asUser(uid, async (tx) => {
+    const spaces = await tx<{ id: string; key: string; name: string; kind: "scrum" | "kanban"; role: T.SpaceRole }[]>`
+      select s.id, s.key, s.name, s.kind, space_role(s.id) as role from spaces s where s.org_id = ${orgs[0].id} and s.archived_at is null order by s.name`;
+    const out = [];
+    for (const sp of spaces.filter((x) => canWrite(x.role))) {
+      out.push({
+        spaceId: sp.id, key: sp.key, name: sp.name, kind: sp.kind,
+        types: await tx<{ id: string; name: string; icon: T.WorkTypeIcon; level: number }[]>`select id, name, icon, level from work_types where space_id = ${sp.id} order by position`,
+        people: await tx<{ id: string; displayName: string }[]>`select p.id, p.display_name from org_members om join profiles p on p.id = om.user_id where om.org_id = ${orgs[0].id} and om.role <> 'guest' order by p.display_name`,
+        sprints: await tx<{ id: string; name: string; state: string }[]>`select s.id, s.name, s.state from sprints s join boards b on b.id = s.board_id where b.space_id = ${sp.id} and s.state <> 'closed' order by s.position`,
+        epics: await tx<{ id: string; key: string; summary: string }[]>`
+          select w.id, ${sp.key} || '-' || w.number as key, w.summary from work_items w join work_types t on t.id = w.type_id where w.space_id = ${sp.id} and t.level = 1 and w.deleted_at is null order by w.number`,
+      });
+    }
+    return out;
+  });
+}
+
+// ---------------------------------------------------------------- account
+export async function updateProfile(uid: string, p: { displayName: string; timeZone: string; emailNotifications: boolean }): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    await tx`update profiles set display_name = ${p.displayName}, time_zone = ${p.timeZone}, email_notifications = ${p.emailNotifications} where id = ${uid}`;
+    return ok(undefined);
+  }));
+}
+export async function getProfileSettings(uid: string) {
+  const [r] = await asUser(uid, (tx) => tx<{ displayName: string; email: string; timeZone: string; emailNotifications: boolean }[]>`
+    select display_name, coalesce(email, '') as email, time_zone, email_notifications from profiles where id = ${uid}`);
+  return r ?? null;
+}
+export async function setEmailNotifications(userId: string, on: boolean) {
+  await asService((tx) => tx`update profiles set email_notifications = ${on} where id = ${userId}`);
+}
+/** Deletes everything that is only this person's. Blocks if they'd leave a team without an owner. */
+export async function prepareAccountDeletion(uid: string): Promise<T.Result<{ deletedOrgs: number }>> {
+  return guard(() => asService(async (tx) => {
+    const owned = await tx<{ orgId: string; name: string; members: number; owners: number }[]>`
+      select o.id as org_id, o.name,
+        (select count(*) from org_members m where m.org_id = o.id)::int as members,
+        (select count(*) from org_members m where m.org_id = o.id and m.role = 'owner')::int as owners
+      from orgs o join org_members om on om.org_id = o.id and om.user_id = ${uid} and om.role = 'owner'`;
+    const blocking = owned.filter((o) => o.owners === 1 && o.members > 1);
+    if (blocking.length) return fail(`You're the only owner of ${blocking.map((b) => b.name).join(", ")}. Make someone else an owner first, or remove the other members.`);
+    const solo = owned.filter((o) => o.members === 1);
+    for (const o of solo) await tx`delete from orgs where id = ${o.orgId}`;
+    return ok({ deletedOrgs: solo.length });
+  }));
+}
+/** Local/dev only: remove the auth user directly (hosted projects use the Supabase admin API). */
+export async function deleteAuthUserLocally(uid: string) {
+  await asService((tx) => tx`delete from auth.users where id = ${uid}`);
+}
+
