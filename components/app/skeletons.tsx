@@ -2,7 +2,8 @@ import { Skeleton } from "@/components/ui/display";
 
 export function ShellSkeleton() {
   return (
-    <div className="flex h-dvh flex-col" aria-busy="true" aria-label="Loading">
+    <div className="flex h-dvh flex-col" aria-busy="true">
+      <span className="sr-only" role="status">Loading</span>
       <div className="flex h-topbar-height items-center gap-3 border-b border-border px-3">
         <Skeleton className="size-7" /><Skeleton className="mx-auto h-8 w-full max-w-[560px]" /><Skeleton className="h-8 w-20" /><Skeleton className="size-8 rounded-pill" />
       </div>

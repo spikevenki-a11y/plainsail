@@ -46,7 +46,8 @@ export function InlineEdit({
         type="button"
         disabled={readOnly}
         onClick={() => { setDraft(value); setEditing(true); }}
-        aria-label={`${label}: ${value || "empty"}. Edit`}
+        aria-label={`${label}: ${value || placeholder}`}
+        aria-description={readOnly ? undefined : "Click to edit"}
         className={cn(
           "block w-full rounded-sm px-2 py-1 text-left transition-colors transition-fast",
           readOnly ? "cursor-default" : "hover:bg-surface-hover",

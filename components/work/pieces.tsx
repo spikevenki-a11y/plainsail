@@ -119,7 +119,7 @@ export function BacklogRow({ item, selected, dragging, onSelect }: { item: ItemL
       {item.epic && <span className="hidden max-w-32 truncate rounded-xs bg-surface-sunken px-1.5 text-xs uppercase tracking-wide text-fg-muted md:inline">{item.epic}</span>}
       <StatusLozenge name={item.status.name} category={item.status.category} />
       <PriorityIcon priority={item.priority} />
-      <span className="w-6 text-center">{item.points !== undefined ? <Badge>{item.points}</Badge> : <span className="text-fg-subtle" aria-label="No estimate">–</span>}</span>
+      <span className="w-6 text-center">{item.points !== undefined ? <Badge>{item.points}</Badge> : <span role="img" className="text-fg-subtle" aria-label="No estimate">–</span>}</span>
       <Avatar name={item.assignee} size={24} />
       <IconButton label={`More actions for ${item.key}`} icon={<MoreHorizontal />} size="sm" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
     </div>
@@ -152,7 +152,7 @@ export function SprintContainer({
         </button>
         {meta && <span className="truncate text-sm text-fg-muted">{meta}</span>}
         <span className="text-sm text-fg-muted">({count} {count === 1 ? "item" : "items"})</span>
-        <span className="ml-auto flex items-center gap-1" aria-label={`Points: ${points.todo} to do, ${points.progress} in progress, ${points.done} done`}>
+        <span role="img" className="ml-auto flex items-center gap-1" aria-label={`Points: ${points.todo} to do, ${points.progress} in progress, ${points.done} done`}>
           <span className="rounded-pill bg-status-todo-bg px-1.5 text-xs text-status-todo-text">{points.todo}</span>
           <span className="rounded-pill bg-status-progress-bg px-1.5 text-xs text-status-progress-text">{points.progress}</span>
           <span className="rounded-pill bg-status-done-bg px-1.5 text-xs text-status-done-text">{points.done}</span>

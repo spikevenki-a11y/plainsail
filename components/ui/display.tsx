@@ -90,13 +90,16 @@ export function Avatar({ name, src, size = 24 }: { name?: string | null; src?: s
   const font = size <= 24 ? "text-[10px]" : "text-sm";
   return (
     <Av.Root
+      role="img"
+      aria-label={name ?? "Unassigned"}
       className={cn("inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-pill font-semibold ring-2 ring-bg", tint, font)}
       style={{ width: size, height: size }}
       title={name ?? "Unassigned"}
     >
-      {src && <Av.Image src={src} alt={name ?? ""} className="size-full object-cover" />}
-      <Av.Fallback delayMs={src ? 300 : 0} aria-label={name ?? "Unassigned"}>
-        {name ? initials : <User className="size-3.5" aria-hidden />}
+      {src && <Av.Image src={src} alt="" className="size-full object-cover" />}
+      <Av.Fallback delayMs={src ? 300 : 0} aria-hidden>
+        {/* initials as generated content: decorative, so a button's name ("Show Ana Silva's items") isn't contradicted by "AS" */}
+        {name ? <span data-initials={initials} className="before:content-[attr(data-initials)]" /> : <User className="size-3.5" aria-hidden />}
       </Av.Fallback>
     </Av.Root>
   );
@@ -105,7 +108,7 @@ export function AvatarGroup({ people, max = 4, size = 24 }: { people: { name: st
   const shown = people.slice(0, max);
   const extra = people.length - shown.length;
   return (
-    <div className="flex items-center -space-x-1" aria-label={`${people.length} people`}>
+    <div role="group" className="flex items-center -space-x-1" aria-label={`${people.length} people`}>
       {shown.map((p) => <Avatar key={p.name} name={p.name} src={p.src} size={size} />)}
       {extra > 0 && (
         <span className="inline-flex items-center justify-center rounded-pill bg-surface-sunken text-[10px] font-semibold text-fg-muted ring-2 ring-bg" style={{ width: size, height: size }} title={people.slice(max).map((p) => p.name).join(", ")}>

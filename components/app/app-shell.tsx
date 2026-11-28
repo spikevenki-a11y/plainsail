@@ -18,9 +18,9 @@ export type NotificationRow = { id: string; kind: string; text: string; readAt: 
 
 export function LogoMark() {
   return (
-    <Link href="/" className="flex shrink-0 items-center gap-2 rounded-sm font-semibold" aria-label="Home">
+    <Link href="/" className="flex shrink-0 items-center gap-2 rounded-sm font-semibold">
       <span className="flex size-7 items-center justify-center rounded-sm bg-accent text-sm text-on-accent" aria-hidden>A</span>
-      <span className="hidden sm:inline">App</span>
+      <span className="max-sm:sr-only">App</span>
     </Link>
   );
 }
@@ -46,8 +46,8 @@ export function AppShell({ user, orgName, notifications, targets, children }: {
 
   return (
     <ToastProvider>
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-sm focus:bg-bg focus:p-2">Skip to content</a>
-      <header className="sticky top-0 z-20 flex h-topbar-height shrink-0 items-center gap-2 border-b border-border bg-bg px-3 sm:gap-3">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-(--z-tooltip) focus:rounded-sm focus:bg-bg focus:p-2">Skip to content</a>
+      <header className="sticky top-0 z-(--z-sidebar) flex h-topbar-height shrink-0 items-center gap-2 border-b border-border bg-bg px-3 sm:gap-3">
         <LogoMark />
         <SearchBox />
         <Button variant="primary" onClick={() => setCreateOpen(true)} aria-keyshortcuts="c" className="max-sm:w-control-height-md max-sm:px-0">
@@ -91,14 +91,14 @@ function Notifications({ items, onOpenItem }: { items: NotificationRow[]; onOpen
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
-        <span className="relative">
+      <span className="relative">
+        <Popover.Trigger asChild>
           <IconButton label={unread ? `Notifications, ${unread} unread` : "Notifications"} icon={<Bell />} />
-          {unread > 0 && <span className="pointer-events-none absolute -right-1 -top-1"><Badge tone="danger">{unread}</Badge></span>}
-        </span>
-      </Popover.Trigger>
+        </Popover.Trigger>
+        {unread > 0 && <span aria-hidden className="pointer-events-none absolute -right-1 -top-1"><Badge tone="danger">{unread}</Badge></span>}
+      </span>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} className="z-40 w-[min(380px,calc(100vw-16px))] rounded-md bg-surface-overlay shadow-pop" aria-label="Notifications">
+        <Popover.Content align="end" sideOffset={6} className="z-(--z-dropdown) w-[min(380px,calc(100vw-16px))] rounded-md bg-surface-overlay shadow-pop" aria-label="Notifications">
           <div className="flex h-11 items-center justify-between border-b border-border px-4">
             <h2 className="font-semibold">Notifications</h2>
             <Button variant="link" size="sm" disabled={!unread} onClick={() => start(async () => { await markNotificationsRead(); })}>Mark all as read</Button>
@@ -122,7 +122,7 @@ function Notifications({ items, onOpenItem }: { items: NotificationRow[]; onOpen
                         <span className="block"><strong className="font-semibold">{n.actor?.displayName ?? "We"}</strong> {n.text}</span>
                         <span className="mt-0.5 flex items-center gap-1 text-sm text-fg-muted"><Icon className="size-3.5" aria-hidden /><RelTime iso={n.createdAt} /></span>
                       </span>
-                      {!n.readAt && <span className="mt-2 size-2 shrink-0 rounded-pill bg-accent" aria-label="Unread" />}
+                      {!n.readAt && <span role="img" className="mt-2 size-2 shrink-0 rounded-pill bg-accent" aria-label="Unread" />}
                     </button>
                   </li>
                 );
