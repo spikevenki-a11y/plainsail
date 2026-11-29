@@ -68,8 +68,11 @@ export type BoardView = {
   items: ItemView[];
   nextSprints: Sprint[]; // future sprints, for the complete dialog
 };
+export type Attachment = { id: string; filename: string; mimeType: string; sizeBytes: number; createdAt: string; uploaderId: string | null; uploader: string | null };
+export type LinkKind = "blocks" | "relates" | "duplicates" | "clones";
+export type ItemLink = { id: string; kind: LinkKind; direction: "outward" | "inward"; other: { id: string; key: string; summary: string; status: string; category: StatusCategory; typeIcon: WorkTypeIcon } };
 export type ItemDetail = {
-  item: ItemView; children: ItemView[]; comments: (Comment & { author: User | null })[];
+  item: ItemView; children: ItemView[]; attachments: Attachment[]; links: ItemLink[]; comments: (Comment & { author: User | null })[];
   history: (ItemEvent & { actor: User | null })[]; ctx: SpaceContext; sprints: Sprint[]; epics: ItemView[]; watching: boolean;
 };
 export type SprintSummary = { sprint: Sprint; done: number; open: number; blockers: string[] };

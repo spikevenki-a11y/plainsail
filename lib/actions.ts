@@ -165,3 +165,22 @@ export async function saveFilter(input: { name: string; query: string; shared: b
   return run((u) => data.saveFilter(u, p));
 }
 export async function deleteFilter(id: string) { return run((u) => data.deleteFilter(u, id)); }
+
+// ---------------- attachments and links
+export async function requestAttachmentUpload(itemId: string, f: { filename: string; size: number; mime: string }) {
+  const p = parse(z.object({ itemId: id, filename: z.string().min(1).max(255), size: z.number().int().positive(), mime: z.string().max(120) }), { itemId, ...f });
+  if (isErr(p)) return p;
+  return run((u) => data.requestAttachmentUpload(u, itemId, f));
+}
+export async function confirmAttachment(itemId: string, f: { key: string; filename: string; size: number; mime: string }) {
+  const p = parse(z.object({ itemId: id, key: z.string().min(1).max(400), filename: z.string().min(1).max(255), size: z.number().int().positive(), mime: z.string().max(120) }), { itemId, ...f });
+  if (isErr(p)) return p;
+  return run((u) => data.confirmAttachment(u, itemId, f));
+}
+export async function deleteAttachment(attachmentId: string) { return run((u) => data.deleteAttachment(u, attachmentId)); }
+export async function addLink(sourceId: string, kind: "blocks" | "relates" | "duplicates" | "clones", targetKey: string) {
+  const p = parse(z.object({ sourceId: id, kind: z.enum(["blocks", "relates", "duplicates", "clones"]), targetKey: z.string().max(30) }), { sourceId, kind, targetKey });
+  if (isErr(p)) return p;
+  return run((u) => data.addLink(u, sourceId, kind, targetKey));
+}
+export async function removeLink(linkId: string) { return run((u) => data.removeLink(u, linkId)); }

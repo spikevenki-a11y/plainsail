@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { addComment, createWorkItem, deleteWorkItem, restoreWorkItem, toggleWatch, updateWorkItem } from "@/lib/client-actions";
 import { priorityNames } from "@/lib/format";
 import type { ItemDetail } from "@/lib/data/types";
+import { Attachments, LinkedItems } from "./item-extras";
 
 const NONE = "none";
 
@@ -126,6 +127,7 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
           )}
         </section>
   );
+  const extras = <><Attachments detail={detail} readOnly={readOnly} /><LinkedItems detail={detail} readOnly={readOnly} /></>;
   const activity = <Activity detail={detail} readOnly={readOnly} />;
 
   const fields = (
@@ -178,7 +180,7 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
   return variant === "page" ? (
     <div className="mx-auto w-full max-w-content-max px-4 py-4 sm:px-6">
       {header}
-      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><div className="min-w-0">{titleBlock}{descBlock}{childrenBlock}{activity}</div><div className="lg:sticky lg:top-4 lg:self-start">{fields}</div></div>
+      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><div className="min-w-0">{titleBlock}{descBlock}{childrenBlock}{extras}{activity}</div><div className="lg:sticky lg:top-4 lg:self-start">{fields}</div></div>
     </div>
   ) : (
     <div className="flex h-full flex-col">
@@ -188,6 +190,7 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
         <div className="mt-3 rounded-md border border-border py-2">{fields}</div>
         {descBlock}
         {childrenBlock}
+        {extras}
         {activity}
       </div>
     </div>

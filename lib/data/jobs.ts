@@ -60,8 +60,12 @@ export async function notifyEmail(): Promise<JobResult> {
 
 /** Items soft-deleted more than 30 days ago are removed for good. */
 export async function purgeDeleted(): Promise<JobResult> {
+  const files = await asService((tx) => tx<{ storagePath: string }[]>`
+    select a.storage_path from attachments a join work_items w on w.id = a.work_item_id where w.deleted_at < now() - interval '30 days'`);
   const r = await asService((tx) => tx`delete from work_items where deleted_at < now() - interval '30 days' returning id`);
-  return { purged: r.length };
+  const { removeObjects } = await import("../storage");
+  await removeObjects(files.map((f) => f.storagePath)).catch(async (e) => deadLetter("purge-deleted", "storage", { count: files.length }, (e as Error).message));
+  return { purged: r.length, files: files.length };
 }
 export async function expireInvites(): Promise<JobResult> {
   const r = await asService((tx) => tx`delete from invites where accepted_at is null and expires_at < now() - interval '7 days' returning id`);

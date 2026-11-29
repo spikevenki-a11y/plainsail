@@ -53,3 +53,8 @@ export const removeOrgMember = wrap(a.removeOrgMember);
 export const revokeInvite = wrap(a.revokeInvite);
 export const saveFilter = wrap(a.saveFilter);
 export const deleteFilter = wrap(a.deleteFilter);
+export const requestAttachmentUpload: typeof a.requestAttachmentUpload = (...args) => safe(a.requestAttachmentUpload(...args));
+export const confirmAttachment = wrap(a.confirmAttachment);
+export const deleteAttachment = wrap(a.deleteAttachment);
+export const addLink = wrap(a.addLink);
+export const removeLink = wrap(a.removeLink);

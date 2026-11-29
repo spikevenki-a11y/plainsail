@@ -6,6 +6,7 @@ import { asService, asUser, friendly, type Tx } from "./db";
 import { suggestKey } from "../keys";
 import postgres from "postgres";
 import { isEmptyDoc, parseDoc, textToDoc } from "../rich-text";
+import * as storage from "../storage";
 
 /*
  * Postgres data layer. Same functions and shapes as the fake layer the screens were built on.
@@ -208,7 +209,18 @@ export async function getItemDetail(uid: string, itemKey: string): Promise<T.Ite
       where board_id = ${ctx.board.id} and (state <> 'closed' or id = ${item.sprintId}) order by position`;
     const epics = await items(tx, tx`wi.space_id = ${ctx.space.id} and wt.level = 1`);
     const [w] = await tx`select 1 from watchers where work_item_id = ${item.id} and user_id = ${uid}`;
-    return { item, children, comments, history, ctx, sprints, epics, watching: !!w };
+    const attachments = await tx<T.Attachment[]>`
+      select a.id, a.filename, a.mime_type, a.size_bytes::int as size_bytes, a.created_at, a.uploader_id, p.display_name as uploader
+      from attachments a left join profiles p on p.id = a.uploader_id where a.work_item_id = ${item.id} order by a.created_at`;
+    // RLS on item_links only returns links whose other end this user can read
+    const links = await tx<T.ItemLink[]>`
+      select l.id, l.kind, case when l.source_id = ${item.id} then 'outward' else 'inward' end as direction,
+        jsonb_build_object('id', o.id, 'key', s.key || '-' || o.number, 'summary', o.summary, 'status', st.name, 'category', st.category, 'typeIcon', wt.icon) as other
+      from item_links l
+      join work_items o on o.id = case when l.source_id = ${item.id} then l.target_id else l.source_id end and o.deleted_at is null
+      join spaces s on s.id = o.space_id join statuses st on st.id = o.status_id join work_types wt on wt.id = o.type_id
+      where l.source_id = ${item.id} or l.target_id = ${item.id} order by l.kind, l.created_at`;
+    return { item, children, comments, history, ctx, sprints, epics, watching: !!w, attachments, links };
   });
 }
 
@@ -675,6 +687,90 @@ export async function createTargets(uid: string) {
     }
     return out;
   });
+}
+
+// ---------------------------------------------------------------- attachments and links (S10)
+async function itemForWrite(tx: Tx, itemId: string) {
+  const [it] = await tx<{ id: string; orgId: string; spaceId: string; key: string }[]>`
+    select w.id, w.org_id, w.space_id, s.key || '-' || w.number as key from work_items w join spaces s on s.id = w.space_id where w.id = ${itemId} and w.deleted_at is null`;
+  if (!it) return { error: "This item no longer exists." as const };
+  if (!canWrite(await spaceRole(tx, it.spaceId))) return { error: "You can view this item but not change it." as const };
+  return { it };
+}
+
+export async function requestAttachmentUpload(uid: string, itemId: string, f: { filename: string; size: number; mime: string }): Promise<T.Result<{ key: string; url: string; method: "PUT"; headers: Record<string, string> }>> {
+  if (storage.storageDriver() === "none") return fail("Attachments aren’t set up on this server yet.");
+  if (!storage.ALLOWED_TYPES[f.mime]) return fail("That file type isn’t allowed. Use images, PDFs, text, CSV, ZIP or Office files.");
+  if (f.size <= 0) return fail("That file is empty.");
+  if (f.size > storage.MAX_BYTES) return fail(`Files can be up to ${storage.MAX_BYTES / 1024 / 1024} MB.`);
+  return guard(() => asUser(uid, async (tx) => {
+    const r = await itemForWrite(tx, itemId);
+    if ("error" in r) return fail(r.error!);
+    const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from attachments where work_item_id = ${itemId}`;
+    if (n >= 100) return fail("An item can have up to 100 attachments.");
+    const [rl] = await tx<{ ok: boolean }[]>`select hit_rate_limit('upload', 60, 3600) as ok`;
+    if (!rl.ok) return fail("That’s a lot of uploads in an hour. Try again later.");
+    const key = `${r.it.orgId}/${itemId}/${crypto.randomUUID()}-${storage.safeName(f.filename)}`;
+    const up = await storage.createUploadUrl(key, f.mime, f.size);
+    return ok({ key, ...up });
+  }));
+}
+
+export async function confirmAttachment(uid: string, itemId: string, f: { key: string; filename: string; size: number; mime: string }): Promise<T.Result<T.Attachment>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const r = await itemForWrite(tx, itemId);
+    if ("error" in r) return fail(r.error!);
+    // the key must be one we issued for this item, and the bytes must really be there
+    if (!f.key.startsWith(`${r.it.orgId}/${itemId}/`) || f.key.includes("..")) return fail("That upload doesn’t belong to this item.");
+    if (!storage.ALLOWED_TYPES[f.mime]) return fail("That file type isn’t allowed.");
+    const size = await storage.storedSize(f.key);
+    if (size == null) return fail("The upload didn’t finish. Try again.");
+    if (size !== f.size || size > storage.MAX_BYTES) { await storage.removeObjects([f.key]); return fail("The uploaded file doesn’t match what was expected. Try again."); }
+    const [a] = await tx<T.Attachment[]>`
+      insert into attachments (work_item_id, uploader_id, filename, mime_type, size_bytes, storage_path)
+      values (${itemId}, ${uid}, ${storage.safeName(f.filename)}, ${f.mime}, ${size}, ${f.key})
+      returning id, filename, mime_type, size_bytes::int as size_bytes, created_at, uploader_id, null as uploader`;
+    return ok(a);
+  }));
+}
+
+/** For the download route: the row, only if this user may read the item (RLS). */
+export async function getAttachment(uid: string, id: string) {
+  const [a] = await asUser(uid, (tx) => tx<{ filename: string; mimeType: string; storagePath: string }[]>`
+    select filename, mime_type, storage_path from attachments where id = ${id}`);
+  return a ?? null;
+}
+
+export async function deleteAttachment(uid: string, id: string): Promise<T.Result<{ filename: string }>> {
+  const r = await guard(() => asUser(uid, async (tx) => {
+    const [a] = await tx<{ filename: string; storagePath: string }[]>`delete from attachments where id = ${id} returning filename, storage_path`;
+    return a ? ok(a) : fail("Only the person who added a file, or a space admin, can delete it.");
+  }));
+  if (r.ok) await storage.removeObjects([(r.data as unknown as { storagePath: string }).storagePath]).catch(() => {});
+  return r.ok ? ok({ filename: r.data.filename }) : r;
+}
+
+export async function addLink(uid: string, sourceId: string, kind: T.LinkKind, targetKey: string): Promise<T.Result<undefined>> {
+  const m = targetKey.trim().toUpperCase().match(/^([A-Z][A-Z0-9]{1,9})-(\d{1,9})$/);
+  if (!m) return fail("Pick an item, or type its key like WEB-12.");
+  return guard(() => asUser(uid, async (tx) => {
+    const r = await itemForWrite(tx, sourceId);
+    if ("error" in r) return fail(r.error!);
+    const [target] = await tx<{ id: string }[]>`
+      select w.id from work_items w join spaces s on s.id = w.space_id where s.key = ${m[1]} and w.number = ${Number(m[2])} and w.org_id = ${r.it.orgId} and w.deleted_at is null`;
+    if (!target) return fail(`${m[1]}-${m[2]} doesn’t exist, or you can’t see it.`);
+    if (target.id === sourceId) return fail("An item can’t be linked to itself.");
+    const [dupe] = await tx`select 1 from item_links where kind = ${kind} and ((source_id = ${sourceId} and target_id = ${target.id}) or (source_id = ${target.id} and target_id = ${sourceId}))`;
+    if (dupe) return fail("Those two items are already linked that way.");
+    await tx`insert into item_links (kind, source_id, target_id, created_by) values (${kind}, ${sourceId}, ${target.id}, ${uid})`;
+    return ok(undefined);
+  }));
+}
+export async function removeLink(uid: string, id: string): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const r = await tx`delete from item_links where id = ${id} returning 1`;
+    return r.length ? ok(undefined) : fail("You can’t remove that link.");
+  }));
 }
 
 // ---------------------------------------------------------------- reports (S16)
