@@ -63,15 +63,17 @@ test.describe("F15 attachments and linked items (S10)", () => {
   test("F15-N1 viewers can open files but not add or remove them", async ({ page }) => {
     // make Sam a viewer of WEB for this test (other specs change Kenji's membership)
     const sql = db();
-    const setSam = (role: string) => sql`update space_members set role = ${role} where user_id = (select id from profiles where email = 'sam@acme.test') and space_id = (select id from spaces where key = 'WEB')`;
-    await setSam("viewer");
+    const [ids] = await sql`select (select id from profiles where email = 'sam@acme.test') as u, (select id from spaces where key = 'WEB') as s`;
+    const [prev] = await sql`select role from space_members where user_id = ${ids.u} and space_id = ${ids.s}`;
+    await sql`insert into space_members (space_id, user_id, role) values (${ids.s}, ${ids.u}, 'viewer') on conflict (space_id, user_id) do update set role = 'viewer'`;
+    const restore = () => prev ? sql`update space_members set role = ${prev.role} where user_id = ${ids.u} and space_id = ${ids.s}` : sql`delete from space_members where user_id = ${ids.u} and space_id = ${ids.s}`;
     try {
     await signInAs(page, "Sam Okafor");
     await page.goto("/browse/WEB-3");
     await expect(page.getByRole("region", { name: /Attachments/ }).getByText("No files attached.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Attach" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Link an item" })).toHaveCount(0);
-    } finally { await setSam("member"); }
+    } finally { await restore(); }
   });
 
   test("F15-H2 link items, see the inverse link on the other side, remove it", async ({ page, a11y }) => {
@@ -104,4 +106,21 @@ test.describe("F15 attachments and linked items (S10)", () => {
     await links.getByRole("button", { name: "Link", exact: true }).click();
     await expect(links.getByText(/WEB-9999 doesn.t exist/)).toBeVisible();
   });
+});
+
+test("F15-H3 drop a file on the Attachments section", async ({ page }) => {
+  await signInAs(page, "Priya Raman");
+  await page.goto("/browse/WEB-5");
+  await page.waitForLoadState("networkidle");
+  const att = page.getByRole("region", { name: /Attachments/ });
+  const dt = await page.evaluateHandle(() => {
+    const d = new DataTransfer();
+    d.items.add(new File(["dropped notes\n"], "dropped.txt", { type: "text/plain" }));
+    return d;
+  });
+  await att.dispatchEvent("dragover", { dataTransfer: dt });
+  await att.dispatchEvent("drop", { dataTransfer: dt });
+  await expect(att.getByRole("link", { name: "dropped.txt" })).toBeVisible();
+  await att.getByRole("button", { name: "Delete dropped.txt" }).click();
+  await expect(att.getByRole("link", { name: "dropped.txt" })).toHaveCount(0);
 });

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { FileText, Link2, Paperclip, Plus, Trash2, X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
 import { Input } from "@/components/ui/field";
 import { StatusLozenge, WorkTypeIcon } from "@/components/ui/display";
 import { Select } from "@/components/ui/overlays";
@@ -40,13 +41,32 @@ export function Attachments({ detail, readOnly }: { detail: ItemDetail; readOnly
     } finally { setBusy(null); }
   }
 
+  const [over, setOver] = useState(false);
+  // paste a screenshot anywhere on the item (but not into a text field)
+  useEffect(() => {
+    if (readOnly) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea, [contenteditable=true]")) return;
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (!files.length) return;
+      e.preventDefault();
+      void (async () => { for (const f of files) await upload(f.name && f.name !== "image.png" ? f : new File([f], `pasted-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`, { type: f.type })); })();
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  });
+
   async function pick(files: FileList | null) {
     for (const f of Array.from(files ?? [])) await upload(f);
     if (input.current) input.current.value = "";
   }
 
   return (
-    <section className="mt-5" aria-labelledby={headingId}>
+    <section className={cn("mt-5 rounded-sm", over && "outline-2 outline-dashed outline-focus bg-accent-subtle")} aria-labelledby={headingId}
+      onDragOver={readOnly ? undefined : (e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setOver(true); } }}
+      onDragLeave={readOnly ? undefined : (e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={readOnly ? undefined : (e) => { e.preventDefault(); setOver(false); void pick(e.dataTransfer.files); }}>
       <div className="flex items-center gap-2 px-2">
         <h2 id={headingId} className="text-sm font-semibold text-fg-muted">Attachments{attachments.length > 0 && <span className="ml-1 font-normal">({attachments.length})</span>}</h2>
         {!readOnly && (
@@ -59,7 +79,7 @@ export function Attachments({ detail, readOnly }: { detail: ItemDetail; readOnly
         )}
       </div>
       {attachments.length === 0 ? (
-        <p className="px-2 py-2 text-fg-subtle">{readOnly ? "No files attached." : "No files yet. Attach screenshots, logs or specs, up to 25 MB each."}</p>
+        <p className="px-2 py-2 text-fg-subtle">{readOnly ? "No files attached." : "No files yet. Drop or paste screenshots, logs or specs here, up to 25 MB each."}</p>
       ) : (
         <ul className="mt-2 grid gap-2 px-2 sm:grid-cols-2">
           {attachments.map((a) => {

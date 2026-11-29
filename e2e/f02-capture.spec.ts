@@ -21,6 +21,7 @@ test.describe("F02 capture work", () => {
     const s = unique("Shortcut item ");
     await page.goto("/s/WEB/backlog");
     await expect(page.getByRole("heading", { name: "Backlog", level: 1 })).toBeVisible();
+    await page.waitForLoadState("networkidle"); // the shortcut is wired up on hydration
     await page.keyboard.press("c");
     const dlg = page.getByRole("dialog", { name: "Create work item" });
     await expect(dlg).toBeVisible();
