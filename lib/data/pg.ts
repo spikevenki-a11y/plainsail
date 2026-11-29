@@ -698,7 +698,7 @@ async function itemForWrite(tx: Tx, itemId: string) {
   return { it };
 }
 
-export async function requestAttachmentUpload(uid: string, itemId: string, f: { filename: string; size: number; mime: string }): Promise<T.Result<{ key: string; url: string; method: "PUT"; headers: Record<string, string> }>> {
+export async function requestAttachmentUpload(uid: string, itemId: string, f: { filename: string; size: number; mime: string }): Promise<T.Result<{ key: string; ticket: string; url: string; method: "PUT"; headers: Record<string, string> }>> {
   if (storage.storageDriver() === "none") return fail("Attachments aren’t set up on this server yet.");
   if (!storage.ALLOWED_TYPES[f.mime]) return fail("That file type isn’t allowed. Use images, PDFs, text, CSV, ZIP or Office files.");
   if (f.size <= 0) return fail("That file is empty.");
@@ -712,23 +712,26 @@ export async function requestAttachmentUpload(uid: string, itemId: string, f: { 
     if (!rl.ok) return fail("That’s a lot of uploads in an hour. Try again later.");
     const key = `${r.it.orgId}/${itemId}/${crypto.randomUUID()}-${storage.safeName(f.filename)}`;
     const up = await storage.createUploadUrl(key, f.mime, f.size);
-    return ok({ key, ...up });
+    return ok({ key, ticket: storage.uploadTicket(key, f.mime, f.size, uid), ...up });
   }));
 }
 
-export async function confirmAttachment(uid: string, itemId: string, f: { key: string; filename: string; size: number; mime: string }): Promise<T.Result<T.Attachment>> {
+export async function confirmAttachment(uid: string, itemId: string, f: { key: string; ticket: string; filename: string; size: number; mime: string }): Promise<T.Result<T.Attachment>> {
   return guard(() => asUser(uid, async (tx) => {
     const r = await itemForWrite(tx, itemId);
     if ("error" in r) return fail(r.error!);
     // the key must be one we issued for this item, and the bytes must really be there
-    if (!f.key.startsWith(`${r.it.orgId}/${itemId}/`) || f.key.includes("..")) return fail("That upload doesn’t belong to this item.");
+    const tail = f.key.startsWith(`${r.it.orgId}/${itemId}/`) ? f.key.slice(`${r.it.orgId}/${itemId}/`.length) : "";
+    if (!/^[0-9a-f-]{36}-[^/]+$/.test(tail)) return fail("That upload doesn’t belong to this item.");
+    // type and size must be what the upload was signed for, by the same person
+    if (!storage.checkTicket(f.ticket, f.key, f.mime, f.size, uid)) return fail("That upload doesn’t match what was requested. Try again.");
     if (!storage.ALLOWED_TYPES[f.mime]) return fail("That file type isn’t allowed.");
     const size = await storage.storedSize(f.key);
     if (size == null) return fail("The upload didn’t finish. Try again.");
     if (size !== f.size || size > storage.MAX_BYTES) { await storage.removeObjects([f.key]); return fail("The uploaded file doesn’t match what was expected. Try again."); }
     const [a] = await tx<T.Attachment[]>`
       insert into attachments (work_item_id, uploader_id, filename, mime_type, size_bytes, storage_path)
-      values (${itemId}, ${uid}, ${storage.safeName(f.filename)}, ${f.mime}, ${size}, ${f.key})
+      values (${itemId}, ${uid}, ${storage.displayName(f.filename)}, ${f.mime}, ${size}, ${f.key})
       returning id, filename, mime_type, size_bytes::int as size_bytes, created_at, uploader_id, null as uploader`;
     return ok(a);
   }));
@@ -896,8 +899,9 @@ export async function saveFilter(uid: string, input: { name: string; query: stri
 }
 export async function deleteFilter(uid: string, id: string): Promise<T.Result<undefined>> {
   return guard(() => asUser(uid, async (tx) => {
-    const r = await tx`delete from saved_filters where id = ${id} and owner_id = ${uid} returning 1`;
-    return r.length ? ok(undefined) : fail("Only the person who saved a filter can delete it.");
+    // RLS: your own filters, or (team owners and admins) any filter shared with the team
+    const r = await tx`delete from saved_filters where id = ${id} returning 1`;
+    return r.length ? ok(undefined) : fail("Only the person who saved a filter, or a team admin for shared ones, can delete it.");
   }));
 }
 

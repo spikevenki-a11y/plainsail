@@ -172,8 +172,8 @@ export async function requestAttachmentUpload(itemId: string, f: { filename: str
   if (isErr(p)) return p;
   return run((u) => data.requestAttachmentUpload(u, itemId, f));
 }
-export async function confirmAttachment(itemId: string, f: { key: string; filename: string; size: number; mime: string }) {
-  const p = parse(z.object({ itemId: id, key: z.string().min(1).max(400), filename: z.string().min(1).max(255), size: z.number().int().positive(), mime: z.string().max(120) }), { itemId, ...f });
+export async function confirmAttachment(itemId: string, f: { key: string; ticket: string; filename: string; size: number; mime: string }) {
+  const p = parse(z.object({ itemId: id, key: z.string().min(1).max(400), ticket: z.string().max(100), filename: z.string().min(1).max(255), size: z.number().int().positive(), mime: z.string().max(120) }), { itemId, ...f });
   if (isErr(p)) return p;
   return run((u) => data.confirmAttachment(u, itemId, f));
 }

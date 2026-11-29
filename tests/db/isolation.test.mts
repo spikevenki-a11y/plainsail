@@ -213,5 +213,52 @@ await t("private space: team members without a role lose access", async () => {
   assert.notEqual(await data.getSpaceContext(sam, "OPS"), "forbidden");
 });
 
+console.log("gap-round probes (replica-test 2026-11-30)");
+{
+  const storage = await import("../../lib/storage.ts");
+  const { parseDoc } = await import("../../lib/rich-text.ts");
+  const web = await data.getItemDetail(priya, "WEB-5"); assert.ok(typeof web !== "string");
+  const x = await data.signUp("Xia Outsider", `xia${Date.now()}@other.test`); assert.ok(x.ok); const xia = x.data.id;
+  const xo = await data.createOrg(xia, "Xia Co"); assert.ok(xo.ok);
+  const xs = await data.createSpace(xia, xo.data.id, { key: "XIA", name: "Xia", kind: "kanban" }); assert.ok(xs.ok);
+  const xi = await data.createWorkItem(xia, { spaceId: xs.data.id, summary: "Xia's private file holder" }); assert.ok(xi.ok);
+  const theirItem = xi.data.id;
+  await t("BUG-012 an attachment row can't point at another item's (or team's) storage path", async () => {
+    const r = await data.requestAttachmentUpload(xia, theirItem, { filename: "secret.txt", size: 6, mime: "text/plain" }); assert.ok(r.ok);
+    storage.writeLocal(r.data.key, Buffer.from("secret"));
+    await rejects(asUser(sam, (tx) => tx`insert into attachments (work_item_id, uploader_id, filename, mime_type, size_bytes, storage_path) values (${web.item.id}, ${sam}, 'x.txt', 'text/plain', 6, ${r.data.key})`), /storage path/);
+  });
+  await t("BUG-013 confirm must match the type and size the upload was signed for", async () => {
+    const r = await data.requestAttachmentUpload(priya, web.item.id, { filename: "t.txt", size: 3, mime: "text/plain" }); assert.ok(r.ok);
+    storage.writeLocal(r.data.key, Buffer.from("<b>"));
+    const c = await data.confirmAttachment(priya, web.item.id, { key: r.data.key, ticket: r.data.ticket, filename: "t.png", size: 3, mime: "image/png" });
+    assert.equal(c.ok, false);
+    const ok = await data.confirmAttachment(priya, web.item.id, { key: r.data.key, ticket: r.data.ticket, filename: "t.txt", size: 3, mime: "text/plain" });
+    assert.ok(ok.ok, ok.ok ? "" : ok.error);
+    if (ok.ok) await data.deleteAttachment(priya, ok.data.id);
+  });
+  await t("BUG-010/011 names with '..' and punctuation upload and keep their name", async () => {
+    const name = "Résumé v1..2 — final #3 (draft).txt";
+    const r = await data.requestAttachmentUpload(priya, web.item.id, { filename: name, size: 1, mime: "text/plain" }); assert.ok(r.ok);
+    storage.writeLocal(r.data.key, Buffer.from("x"));
+    const c = await data.confirmAttachment(priya, web.item.id, { key: r.data.key, ticket: r.data.ticket, filename: name, size: 1, mime: "text/plain" });
+    assert.ok(c.ok, c.ok ? "" : c.error); if (c.ok) { assert.equal(c.data.filename, name); await data.deleteAttachment(priya, c.data.id); }
+  });
+  await t("BUG-014 the space lead must be in the team", async () => {
+    const stranger = await data.signUp("Lead Stranger", `lead${Date.now()}@else.test`); assert.ok(stranger.ok);
+    const r = await data.updateSpace(priya, web.ctx.space.id, { leadId: stranger.data.id }); assert.equal(r.ok, false);
+  });
+  await t("BUG-015 deeply nested descriptions are refused with a clear message", async () => {
+    let deep: unknown = { type: "paragraph", content: [{ type: "text", text: "x" }] };
+    for (let i = 0; i < 3000; i++) deep = { type: "blockquote", content: [deep] };
+    const r = parseDoc({ type: "doc", content: [deep] }); assert.equal(r.ok, false); assert.match(r.ok ? "" : r.error, /nested/);
+  });
+  await t("BUG-016 team admins can remove a filter someone else shared; members can't", async () => {
+    const f = await data.saveFilter(sam, { name: "Shared by Sam", query: "type:bug", shared: true }); assert.ok(f.ok);
+    assert.equal((await data.deleteFilter(lena, f.data.id)).ok, false);
+    const d = await data.deleteFilter(priya, f.data.id); assert.ok(d.ok, d.ok ? "" : d.error);
+  });
+}
+
 console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);
 await sql().end();

@@ -23,10 +23,22 @@ export function storageDriver(): "supabase" | "local" | "none" {
 const ROOT = path.join(process.cwd(), ".data", "uploads");
 const secret = () => process.env.APP_SECRET ?? "dev-only-secret";
 const sign = (payload: string) => createHmac("sha256", secret()).update(`upload:${payload}`).digest("base64url");
+/** A signed promise of what a confirmed upload must be: this key, this type, this size, this person. */
+export function uploadTicket(key: string, mime: string, size: number, uid: string) {
+  return createHmac("sha256", secret()).update(`ticket:${key}|${mime}|${size}|${uid}`).digest("base64url");
+}
+export function checkTicket(ticket: string, key: string, mime: string, size: number, uid: string) {
+  const a = Buffer.from(ticket ?? ""), want = Buffer.from(uploadTicket(key, mime, size, uid));
+  return a.length === want.length && timingSafeEqual(a, want);
+}
+/** The name people see: as typed, minus control characters and path separators. */
+export function displayName(name: string) {
+  return name.normalize("NFC").replace(/[\/\0-\x1f\x7f]/g, "").replace(/\s+/g, " ").trim().slice(0, 255) || "file";
+}
 /** Keeps a file name readable but safe as a storage key. */
 export function safeName(name: string) {
   const base = name.normalize("NFKC").replace(/[\\/\0-\x1f\x7f]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
-  return base.replace(/[^\p{L}\p{N} ._()-]/gu, "_") || "file";
+  return base.replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/\.{2,}/g, ".") || "file";
 }
 const localPath = (key: string) => {
   const p = path.resolve(ROOT, key);
@@ -83,7 +95,13 @@ export async function storedSize(key: string): Promise<number | null> {
 export async function downloadUrlOrStream(key: string, filename: string, inline: boolean): Promise<{ redirect: string } | { stream: Buffer }> {
   const d = storageDriver();
   if (d === "supabase") {
-    const { data, error } = await supabaseAdmin().storage.from(BUCKET).createSignedUrl(key, 60, inline ? undefined : { download: filename });
+    if (inline) {
+      // images are shown from our own origin with our headers (type from the database, nosniff, sandbox CSP)
+      const { data, error } = await supabaseAdmin().storage.from(BUCKET).download(key);
+      if (error || !data) throw new Error("storage: couldn't read the file");
+      return { stream: Buffer.from(await data.arrayBuffer()) };
+    }
+    const { data, error } = await supabaseAdmin().storage.from(BUCKET).createSignedUrl(key, 60, { download: filename });
     if (error || !data) throw new Error("storage: couldn't sign download");
     return { redirect: data.signedUrl };
   }

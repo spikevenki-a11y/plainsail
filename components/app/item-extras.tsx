@@ -35,7 +35,7 @@ export function Attachments({ detail, readOnly }: { detail: ItemDetail; readOnly
       if (!r.ok) return toast({ tone: "error", title: `Can't attach ${file.name}`, body: r.error });
       const put = await fetch(r.data.url, { method: "PUT", headers: { ...r.data.headers, "content-type": mime }, body: file }).catch(() => null);
       if (!put || !put.ok) return toast({ tone: "error", title: `Upload of ${file.name} failed`, body: put ? "The storage service refused the file. Try again." : "Couldn’t reach the server. Check your connection and try again." });
-      const c = await confirmAttachment(item.id, { key: r.data.key, filename: file.name, size: file.size, mime });
+      const c = await confirmAttachment(item.id, { key: r.data.key, ticket: r.data.ticket, filename: file.name, size: file.size, mime });
       if (!c.ok) return toast({ tone: "error", title: `Can't attach ${file.name}`, body: c.error });
       toast({ tone: "success", title: `Attached ${file.name}` });
     } finally { setBusy(null); }

@@ -17,6 +17,20 @@ export type RichNode = {
 
 export const MAX_DOC_CHARS = 20000; // plain-text length
 export const MAX_DOC_BYTES = 200_000; // JSON size
+export const MAX_DOC_DEPTH = 24; // lists in quotes in lists… far beyond what the editor makes
+
+/** Depth of nested `content`, counted without recursion so hostile input can't blow the stack. */
+function depthOf(input: unknown): number {
+  let max = 0; const stack: [unknown, number][] = [[input, 1]];
+  while (stack.length) {
+    const [n, d] = stack.pop()!;
+    if (d > max) max = d;
+    if (d > MAX_DOC_DEPTH) return d;
+    const c = (n as { content?: unknown })?.content;
+    if (Array.isArray(c)) for (const x of c) stack.push([x, d + 1]);
+  }
+  return max;
+}
 
 const safeHref = z.string().max(2000).refine((h) => /^(https?:\/\/|mailto:)/i.test(h), "Links must start with http://, https:// or mailto:");
 const mark = z.discriminatedUnion("type", [
@@ -39,6 +53,7 @@ const node: z.ZodType<RichNode> = z.lazy(() =>
 
 /** Validates and strips unknown attributes. Returns the clean doc or a readable error. */
 export function parseDoc(input: unknown): { ok: true; doc: RichNode; text: string } | { ok: false; error: string } {
+  if (depthOf(input) > MAX_DOC_DEPTH) return { ok: false, error: "That description is nested too deeply. Flatten some lists or quotes." };
   if (JSON.stringify(input ?? null).length > MAX_DOC_BYTES) return { ok: false, error: "That description is too long." };
   const r = node.safeParse(input);
   if (!r.success) return { ok: false, error: r.error.issues.find((i) => i.message.startsWith("Links"))?.message ?? "That description has formatting we don’t support." };

@@ -61,6 +61,8 @@ export function friendly(e: unknown, fallback = "Something went wrong. Try again
     [/sprint not active/, "This sprint isn’t running."],
     [/destination sprint must be a future sprint/, "Pick a sprint that hasn’t started yet."],
     [/a team needs at least one owner/, "A team needs at least one owner. Make someone else an owner first."],
+    [/space lead must be in the team/, "The space lead has to be someone in this team."],
+    [/storage path doesn.t match the item/, "That upload doesn’t belong to this item."],
     [/only owners can transfer ownership/, "Only an owner can make someone an owner."],
     [/new owner must be a member of the team/, "The new owner has to be a member (not a guest) of the team."],
     [/that person is not in this team/, "That person isn’t in this team."],
