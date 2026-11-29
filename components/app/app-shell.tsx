@@ -2,12 +2,12 @@
 import { RelTime } from "@/components/ui/time";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { Fragment, useEffect, useState, useTransition } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Bell, CircleHelp, Plus, Search, LogOut, UserCog, CreditCard, Users, Palette, AtSign, UserPlus, ArrowRightLeft, Rocket, MessageSquare } from "lucide-react";
 import { Avatar, Badge } from "@/components/ui/display";
 import { Button, IconButton } from "@/components/ui/button";
-import { Kbd, MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger } from "@/components/ui/overlays";
+import { Kbd, Modal, MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger } from "@/components/ui/overlays";
 import { ToastProvider } from "@/components/ui/toast";
 import { CreateItemModal, type CreateTarget } from "./create-item-modal";
 import { markNotificationsRead, registerRefresh } from "@/lib/client-actions";
@@ -29,16 +29,18 @@ export function AppShell({ user, orgName, notifications, targets, children }: {
   user: User; orgName: string; notifications: NotificationRow[]; targets: CreateTarget[]; children: React.ReactNode;
 }) {
   const [createOpen, setCreateOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const router = useRouter();
   useEffect(() => registerRefresh(() => router.refresh()), [router]);
 
-  // global shortcuts: c = create, / = search (ignored while typing)
+  // global shortcuts: c = create, / = search, ? = list of shortcuts (ignored while typing)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "c") { e.preventDefault(); setCreateOpen(true); }
       if (e.key === "/") { e.preventDefault(); document.getElementById("global-search")?.focus(); }
+      if (e.key === "?") { e.preventDefault(); setKeysOpen(true); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -54,10 +56,11 @@ export function AppShell({ user, orgName, notifications, targets, children }: {
           <Plus className="size-4" aria-hidden /><span className="max-sm:sr-only">Create</span>
         </Button>
         <Notifications items={notifications} onOpenItem={(k) => router.push(`/browse/${k}`)} />
-        <IconButton label="Help" icon={<CircleHelp />} className="max-sm:hidden" onClick={() => router.push("/design")} />
+        <IconButton label="Keyboard shortcuts" icon={<CircleHelp />} className="max-sm:hidden" aria-keyshortcuts="?" onClick={() => setKeysOpen(true)} />
         <AccountMenu user={user} orgName={orgName} />
       </header>
       <CreateItemModal open={createOpen} onOpenChange={setCreateOpen} targets={targets} />
+      <ShortcutsDialog open={keysOpen} onOpenChange={setKeysOpen} />
       {children}
     </ToastProvider>
   );
@@ -154,5 +157,28 @@ function AccountMenu({ user, orgName }: { user: User; orgName: string }) {
         <MenuItem icon={<LogOut />} onSelect={() => signOut()}>Sign out</MenuItem>
       </MenuContent>
     </MenuRoot>
+  );
+}
+
+const SHORTCUTS: [string, [string, string][]][] = [
+  ["Anywhere", [["c", "Create a work item"], ["/", "Search"], ["?", "This list"]]],
+  ["With an item open", [["s", "Change status"], ["a", "Change assignee"], ["i", "Assign to me"], ["p", "Change priority"], ["m", "Move to a sprint"], ["Esc", "Close the item"]]],
+  ["Board and backlog", [["Space", "Pick up a card or row, then arrows to move it, Space to drop"], ["Enter", "Open the focused item"]]],
+  ["Editing text", [["Ctrl Enter", "Save"], ["Esc", "Cancel"], ["## ", "Heading (in descriptions)"], ["- ", "Bulleted list"]]],
+];
+function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="Keyboard shortcuts" size="md">
+      <div className="grid gap-5 sm:grid-cols-2">
+        {SHORTCUTS.map(([group, keys]) => (
+          <section key={group} aria-label={group}>
+            <h3 className="mb-2 text-sm font-semibold text-fg-muted">{group}</h3>
+            <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5">
+              {keys.map(([k, what]) => (<Fragment key={k + what}><dt><Kbd>{k}</Kbd></dt><dd className="text-sm">{what}</dd></Fragment>))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </Modal>
   );
 }

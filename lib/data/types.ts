@@ -83,5 +83,7 @@ export type ItemLink = { id: string; kind: LinkKind; direction: "outward" | "inw
 export type ItemDetail = {
   item: ItemView; children: ItemView[]; attachments: Attachment[]; links: ItemLink[]; comments: (Comment & { author: User | null })[];
   history: (ItemEvent & { actor: User | null })[]; ctx: SpaceContext; sprints: Sprint[]; epics: ItemView[]; watching: boolean;
+  /** the viewer's own id, for "assign to me" */
+  me: string;
 };
 export type SprintSummary = { sprint: Sprint; done: number; open: number; blockers: string[] };

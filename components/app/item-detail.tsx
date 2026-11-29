@@ -2,7 +2,7 @@
 import { RelTime } from "@/components/ui/time";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Eye, EyeOff, Flag, Link2, MoreHorizontal, Plus, Trash2, ChevronRight, Maximize2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button, IconButton } from "@/components/ui/button";
@@ -21,7 +21,7 @@ import { Attachments, LinkedItems } from "./item-extras";
 const NONE = "none";
 
 export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDetail; variant: "panel" | "page"; closeHref?: string }) {
-  const { item, ctx } = detail;
+  const { item, ctx, me } = detail;
   const router = useRouter();
   const toast = useToast();
   const [, start] = useTransition();
@@ -53,6 +53,32 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
     labels: ctx.space.fields.labels || item.labels.length > 0,
     dueDate: ctx.space.fields.dueDate || !!item.dueDate,
   };
+  // single-key actions while an item is open: s status, a assignee, p priority, m sprint, i assign to me
+  const [openField, setOpenField] = useState<null | "status" | "assignee" | "priority" | "sprint">(null);
+  const ctl = (f: NonNullable<typeof openField>) => ({ open: openField === f, onOpenChange: (o: boolean) => setOpenField(o ? f : null) });
+  const hasSprint = ctx.space.kind === "scrum" && level === 0;
+  useEffect(() => {
+    if (readOnly) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
+      if (el.closest("[role=dialog], [role=listbox], [role=menu]")) return;
+      // a focused dropdown elsewhere keeps its type-to-select; inside this item, shortcuts win
+      // (otherwise "i" on the focused Status button would silently pick "In Review")
+      if (el.getAttribute("role") === "combobox" && !el.closest("[data-item-fields]")) return;
+      const map: Record<string, NonNullable<typeof openField> | undefined> = { s: "status", a: "assignee", p: "priority", m: hasSprint ? "sprint" : undefined };
+      const f = map[e.key];
+      if (f) { e.preventDefault(); e.stopPropagation(); setOpenField(f); return; }
+      if (e.key === "i") {
+        e.preventDefault(); e.stopPropagation();
+        if (item.assigneeId === me) toast({ tone: "info", title: `${item.key} is already yours` });
+        else start(async () => { await save({ assigneeId: me }); toast({ tone: "success", title: `${item.key} assigned to you` }); });
+      }
+    };
+    // capture phase: runs before the focused dropdown's own key handling
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
   const statusOptions = ctx.statuses.map((s) => ({ value: s.id, label: s.name }));
   const parentOptions = level === 0
     ? [{ value: NONE, label: "No epic" }, ...detail.epics.map((e) => ({ value: e.id, label: `${e.key} ${e.summary}` }))]
@@ -137,22 +163,22 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
   const activity = <Activity detail={detail} readOnly={readOnly} />;
 
   const fields = (
-    <aside aria-label="Details" className={cn("flex flex-col gap-1", variant === "page" ? "rounded-md border border-border p-3" : "")}>
+    <aside aria-label="Details" data-item-fields className={cn("flex flex-col gap-1", variant === "page" ? "rounded-md border border-border p-3" : "")}>
       <div className="flex flex-wrap items-center gap-2 px-2 pb-2">
         <div className="w-44">
-          <Select label="Status" value={item.statusId} disabled={readOnly} onValueChange={(v) => set({ statusId: v })} options={statusOptions} />
+          <Select label="Status" keyshortcuts="s" {...ctl("status")} value={item.statusId} disabled={readOnly} onValueChange={(v) => set({ statusId: v })} options={statusOptions} />
         </div>
       </div>
       <dl className="grid grid-cols-[112px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 px-2 text-base">
         <dt className="text-fg-muted">Assignee</dt>
         <dd className="flex min-w-0 items-center gap-2">
           <div className="min-w-0 flex-1">
-            <Select label="Assignee" size="sm" disabled={readOnly} value={item.assigneeId ?? NONE} onValueChange={(v) => set({ assigneeId: v === NONE ? null : v })}
+            <Select label="Assignee" keyshortcuts="a" {...ctl("assignee")} size="sm" disabled={readOnly} value={item.assigneeId ?? NONE} onValueChange={(v) => set({ assigneeId: v === NONE ? null : v })}
               options={[{ value: NONE, label: "Unassigned" }, ...ctx.people.map((p) => ({ value: p.id, label: p.displayName }))]} />
           </div>
         </dd>
         <dt className="text-fg-muted">Priority</dt>
-        <dd><Select label="Priority" size="sm" disabled={readOnly} value={String(item.priority)} onValueChange={(v) => set({ priority: Number(v) })}
+        <dd><Select label="Priority" keyshortcuts="p" {...ctl("priority")} size="sm" disabled={readOnly} value={String(item.priority)} onValueChange={(v) => set({ priority: Number(v) })}
           options={priorityNames.map((n, i) => ({ value: String(i + 1), label: n, icon: <PriorityIcon priority={(i + 1) as 1} /> }))} /></dd>
         {level >= 0 && show.points && (<>
           <dt className="text-fg-muted">Story points</dt>
@@ -161,7 +187,7 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
         </>)}
         {ctx.space.kind === "scrum" && level === 0 && (<>
           <dt className="text-fg-muted">Sprint</dt>
-          <dd><Select label="Sprint" size="sm" disabled={readOnly} value={item.sprintId ?? NONE} onValueChange={(v) => set({ sprintId: v === NONE ? null : v })}
+          <dd><Select label="Sprint" keyshortcuts="m" {...ctl("sprint")} size="sm" disabled={readOnly} value={item.sprintId ?? NONE} onValueChange={(v) => set({ sprintId: v === NONE ? null : v })}
             options={[{ value: NONE, label: "Backlog" }, ...detail.sprints.map((s) => ({ value: s.id, label: `${s.name}${s.state === "active" ? " (active)" : s.state === "closed" ? " (closed)" : ""}` }))]} /></dd>
         </>)}
         {parentOptions && (<>

@@ -221,7 +221,7 @@ export async function getItemDetail(uid: string, itemKey: string): Promise<T.Ite
       join work_items o on o.id = case when l.source_id = ${item.id} then l.target_id else l.source_id end and o.deleted_at is null
       join spaces s on s.id = o.space_id join statuses st on st.id = o.status_id join work_types wt on wt.id = o.type_id
       where l.source_id = ${item.id} or l.target_id = ${item.id} order by l.kind, l.created_at`;
-    return { item, children, comments, history, ctx, sprints, epics, watching: !!w, attachments, links };
+    return { item, children, comments, history, ctx, sprints, epics, watching: !!w, attachments, links, me: uid };
   });
 }
 

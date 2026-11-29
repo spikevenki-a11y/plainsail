@@ -130,8 +130,12 @@ export const MenuLabel = ({ children }: { children: React.ReactNode }) => (
 
 /* ---------------- Select ---------------- */
 export function Select({
-  value, onValueChange, options, placeholder = "Select…", label, disabled, size = "md", id,
+  value, onValueChange, options, placeholder = "Select…", label, disabled, size = "md", id, open, onOpenChange, keyshortcuts,
 }: {
+  /** Controlled open state, for opening from a keyboard shortcut. */
+  open?: boolean;
+  onOpenChange?: (o: boolean) => void;
+  keyshortcuts?: string;
   value?: string;
   onValueChange?: (v: string) => void;
   options: { value: string; label: string; icon?: React.ReactNode }[];
@@ -142,10 +146,11 @@ export function Select({
   id?: string;
 }) {
   return (
-    <Sel.Root value={value} onValueChange={onValueChange} disabled={disabled}>
+    <Sel.Root value={value} onValueChange={onValueChange} disabled={disabled} open={open} onOpenChange={onOpenChange}>
       <Sel.Trigger
         id={id}
         aria-label={label}
+        aria-keyshortcuts={keyshortcuts}
         className={cn(
           "inline-flex w-full items-center justify-between gap-2 rounded-sm border border-border-input bg-bg px-2 text-left text-fg",
           "hover:bg-surface data-[placeholder]:text-fg-subtle disabled:cursor-not-allowed disabled:border-border disabled:bg-surface disabled:text-fg-disabled",
