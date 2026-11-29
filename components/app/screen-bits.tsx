@@ -188,6 +188,7 @@ export function EditSprintModal({ sprint, open, onOpenChange }: { sprint: Sprint
 // ---------------------------------------------------------------- S09 complete sprint
 export function CompleteSprintModal({ sprint, futureSprints, open, onOpenChange }: { sprint: Sprint; futureSprints: Sprint[]; open: boolean; onOpenChange: (o: boolean) => void }) {
   const toast = useToast();
+  const router = useRouter();
   const [summary, setSummary] = useState<SprintSummary | null>(null);
   const [loadErr, setLoadErr] = useState<string>();
   const [dest, setDest] = useState(futureSprints[0]?.id ?? "new");
@@ -211,7 +212,8 @@ export function CompleteSprintModal({ sprint, futureSprints, open, onOpenChange 
           if (!r.ok) return setError(r.error);
           const d = r.data as { completed: number; carriedOver: number; destination: string };
           onOpenChange(false);
-          toast({ tone: "success", title: `${sprint.name} completed`, body: `${d.completed} done. ${d.carriedOver ? `${d.carriedOver} open ${d.carriedOver === 1 ? "item" : "items"} moved to ${d.destination}.` : "Nothing left over."}` });
+          toast({ tone: "success", title: `${sprint.name} completed`, body: `${d.completed} done. ${d.carriedOver ? `${d.carriedOver} open ${d.carriedOver === 1 ? "item" : "items"} moved to ${d.destination}.` : "Nothing left over."}`,
+            action: { label: "See the sprint report", onClick: () => router.push(`${location.pathname.replace(/\/(board|backlog)$/, "")}/reports?sprint=${sprint.id}`) } });
         });
       }}>
         {!summary && !loadErr && <p className="text-fg-muted" role="status">Counting items…</p>}

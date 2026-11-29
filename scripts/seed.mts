@@ -37,7 +37,12 @@ await sql.begin(async (tx) => {
   for (const i of s.items) await tx`
     insert into work_items (id, org_id, space_id, number, type_id, status_id, parent_id, sprint_id, summary, description_text, priority, assignee_id, reporter_id, points, due_date, labels, rank, flagged, resolved_at, created_at, updated_at)
     values (${i.id}, ${i.orgId}, ${i.spaceId}, ${i.number}, ${i.typeId}, ${i.statusId}, ${i.parentId}, ${i.sprintId}, ${i.summary}, ${i.description}, ${i.priority}, ${i.assigneeId}, ${i.reporterId}, ${i.points}, ${i.dueDate}, ${i.labels}::text[], ${i.rank}, ${i.flagged}, ${i.resolvedAt}, ${i.createdAt}, ${i.updatedAt})`;
-  for (const x of s.sprintItems) await tx`insert into sprint_items (sprint_id, work_item_id, added_after_start, points_at_start, outcome) values (${x.sprintId}, ${x.workItemId}, ${x.addedAfterStart}, ${x.pointsAtStart}, ${x.outcome})`;
+  for (const x of s.sprintItems) {
+    // planned items joined when the sprint started, so reports draw the right scope from day one
+    const sp = s.sprints.find((y) => y.id === x.sprintId)!;
+    const addedAt = sp.startAt ? new Date(Date.parse(sp.startAt) - 3600e3).toISOString() : new Date().toISOString();
+    await tx`insert into sprint_items (sprint_id, work_item_id, added_at, added_after_start, points_at_start, outcome) values (${x.sprintId}, ${x.workItemId}, ${addedAt}, ${x.addedAfterStart}, ${x.pointsAtStart}, ${x.outcome})`;
+  }
   const statusName = new Map(s.statuses.map((x) => [x.name + x.spaceId, x.id]));
   for (const e of s.events) {
     const it = s.items.find((i) => i.id === e.workItemId)!;

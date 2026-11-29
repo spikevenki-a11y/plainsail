@@ -677,6 +677,101 @@ export async function createTargets(uid: string) {
   });
 }
 
+// ---------------------------------------------------------------- reports (S16)
+export type ReportItem = { id: string; key: string; summary: string; typeIcon: T.WorkTypeIcon; status: string; category: T.StatusCategory; points: number | null; pointsAtStart: number | null; assignee: string | null };
+export type SprintReport = {
+  ctx: T.SpaceContext;
+  sprints: Pick<T.Sprint, "id" | "name" | "state" | "startAt" | "endAt" | "completedAt" | "goal">[];
+  sprint: T.Sprint | null;
+  completed: ReportItem[]; notCompleted: ReportItem[]; added: ReportItem[]; removed: ReportItem[];
+  committedPoints: number; completedPoints: number;
+  burndown: { day: string; remaining: number | null; ideal: number }[];
+  velocity: { sprintId: string; name: string; committed: number; completed: number }[];
+  timeZone: string;
+};
+
+/** Local calendar day (yyyy-mm-dd) of an instant in a time zone. */
+const dayIn = (iso: string, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+
+export async function getSprintReport(uid: string, key: string, sprintId?: string): Promise<SprintReport | "not_found" | "forbidden"> {
+  const ctx = await getSpaceContext(uid, key);
+  if (typeof ctx === "string") return ctx;
+  return asUser(uid, async (tx) => {
+    const [me] = await tx<{ timeZone: string }[]>`select time_zone from profiles where id = ${uid}`;
+    const tz = (() => { try { new Intl.DateTimeFormat("en", { timeZone: me?.timeZone }); return me?.timeZone ?? "UTC"; } catch { return "UTC"; } })();
+    const sprints = await tx<T.Sprint[]>`
+      select id, board_id, name, goal, state, start_at, end_at, completed_at, position from sprints
+      where board_id = ${ctx.board.id} and state <> 'future' order by start_at desc nulls last, position desc`;
+    const sprint = (sprintId ? sprints.find((s) => s.id === sprintId) : sprints[0]) ?? null;
+    const empty = { ctx, sprints, sprint, completed: [], notCompleted: [], added: [], removed: [], committedPoints: 0, completedPoints: 0, burndown: [], velocity: [], timeZone: tz };
+    if (!sprint) return empty;
+
+    const rows = await tx<(ReportItem & { addedAt: string; addedAfterStart: boolean; removedAt: string | null; outcome: string | null; level: number })[]>`
+      select w.id, sp.key || '-' || w.number as key, w.summary, wt.icon as type_icon, wt.level, st.name as status, st.category, w.points::float8 as points,
+        si.points_at_start::float8 as points_at_start, si.added_at, si.added_after_start, si.removed_at, si.outcome, a.display_name as assignee
+      from sprint_items si join work_items w on w.id = si.work_item_id join spaces sp on sp.id = w.space_id
+      join work_types wt on wt.id = w.type_id join statuses st on st.id = w.status_id left join profiles a on a.id = w.assignee_id
+      where si.sprint_id = ${sprint.id} and w.deleted_at is null and wt.level = 0 order by w.number`;
+    const done = (r: (typeof rows)[number]) => (sprint.state === "closed" ? r.outcome === "completed" : r.category === "done");
+    const inScope = rows.filter((r) => !r.removedAt || r.outcome === "carried_over" || r.outcome === "completed");
+    const report = {
+      completed: inScope.filter(done),
+      notCompleted: inScope.filter((r) => !done(r)),
+      added: rows.filter((r) => r.addedAfterStart),
+      removed: rows.filter((r) => r.removedAt && r.outcome === "removed"),
+    };
+    const pts = (r: { points: number | null; pointsAtStart: number | null }) => r.points ?? r.pointsAtStart ?? 0;
+    const committedPoints = rows.filter((r) => !r.addedAfterStart).reduce((a, r) => a + (r.pointsAtStart ?? r.points ?? 0), 0);
+    const completedPoints = report.completed.reduce((a, r) => a + pts(r), 0);
+
+    // burndown: replay status and points changes day by day (in the viewer's time zone)
+    const burndown: SprintReport["burndown"] = [];
+    if (sprint.startAt && sprint.endAt) {
+      const ids = rows.map((r) => r.id);
+      const events = ids.length ? await tx<{ workItemId: string; field: string; to: string | null; createdAt: string }[]>`
+        select work_item_id, field, to_value as to, created_at from item_events
+        where work_item_id = any(${ids}::uuid[]) and field in ('status', 'points', 'created') order by created_at, id` : [];
+      const doneStatuses = new Set(ctx.statuses.filter((s) => s.category === "done").map((s) => s.id));
+      const last = sprint.completedAt ?? sprint.endAt;
+      const days: string[] = [];
+      for (let t = Date.parse(sprint.startAt); t <= Date.parse(sprint.endAt) + 864e5 - 1; t += 864e5) { const d = dayIn(new Date(t).toISOString(), tz); if (!days.includes(d)) days.push(d); }
+      const today = dayIn(new Date().toISOString(), tz), lastDay = dayIn(last, tz);
+      const n = days.length;
+      days.forEach((day, i) => {
+        const ideal = Math.round(committedPoints * (1 - i / Math.max(1, n - 1)) * 10) / 10;
+        if (day > today || (sprint.state === "closed" && day > lastDay)) { burndown.push({ day, remaining: null, ideal }); return; }
+        let remaining = 0;
+        for (const r of rows) {
+          if (dayIn(r.addedAt, tz) > day) continue;
+          if (r.removedAt && dayIn(r.removedAt, tz) <= day && r.outcome === "removed") continue;
+          let isDone = false; let p: number | null = r.pointsAtStart ?? r.points;
+          for (const e of events) {
+            if (e.workItemId !== r.id || dayIn(e.createdAt, tz) > day) continue;
+            if (e.field === "status" && e.to) isDone = doneStatuses.has(e.to) || ctx.statuses.find((s) => s.name === e.to)?.category === "done";
+            if (e.field === "points") p = e.to == null ? null : Number(e.to);
+          }
+          if (!isDone) remaining += p ?? 0;
+        }
+        burndown.push({ day, remaining: Math.round(remaining * 10) / 10, ideal });
+      });
+    }
+
+    // velocity: the last 7 finished sprints, oldest first
+    const vel = await tx<{ sprintId: string; name: string; committed: number; completed: number }[]>`
+      select s.id as sprint_id, s.name,
+        coalesce(sum(coalesce(si.points_at_start, w.points)) filter (where not si.added_after_start), 0)::float8 as committed,
+        coalesce(sum(w.points) filter (where si.outcome = 'completed'), 0)::float8 as completed
+      from sprints s left join sprint_items si on si.sprint_id = s.id
+      left join work_items w on w.id = si.work_item_id and w.deleted_at is null and w.type_id in (select id from work_types where level = 0)
+      where s.board_id = ${ctx.board.id} and s.state = 'closed' group by s.id order by s.completed_at desc limit 7`;
+    const strip = ({ addedAt, addedAfterStart, removedAt, outcome, level, ...r }: (typeof rows)[number]) => { void addedAt; void addedAfterStart; void removedAt; void outcome; void level; return r; };
+    return {
+      ctx, sprints, sprint, timeZone: tz, committedPoints, completedPoints, burndown, velocity: vel.reverse(),
+      completed: report.completed.map(strip), notCompleted: report.notCompleted.map(strip), added: report.added.map(strip), removed: report.removed.map(strip),
+    };
+  });
+}
+
 // ---------------------------------------------------------------- saved filters
 export type SavedFilter = { id: string; name: string; query: string; shared: boolean; mine: boolean; ownerName: string };
 export async function listSavedFilters(uid: string): Promise<SavedFilter[]> {

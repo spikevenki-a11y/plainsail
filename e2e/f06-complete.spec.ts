@@ -49,6 +49,10 @@ test.describe("F06 close the sprint", () => {
     await page.getByRole("option", { name: "A new sprint" }).click();
     await dlg.getByRole("button", { name: "Complete sprint" }).click();
     await expect(page.getByText(/1 done\. 1 open item moved to CO Sprint 2/).first()).toBeVisible();
+    await page.getByRole("button", { name: "See the sprint report" }).click();
+    await expect(page).toHaveURL(/\/s\/CO\/reports\?sprint=/);
+    await expect(page.getByRole("heading", { name: "CO Sprint 1", level: 2 })).toBeVisible();
+    await page.goBack();
     const rows = await db()`
       select w.summary, si.outcome, sp.name from sprint_items si join work_items w on w.id = si.work_item_id join sprints sp on sp.id = si.sprint_id
       join spaces s on s.id = w.space_id where s.key = 'CO' and sp.name = 'CO Sprint 1' and w.parent_id is null order by w.summary`;

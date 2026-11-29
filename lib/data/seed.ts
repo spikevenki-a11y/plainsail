@@ -77,7 +77,7 @@ export function seed(): Store {
       };
       s.items.push(it); byKey[p.sum] = it;
       s.events.push({ id: s.nextEventId++, workItemId: it.id, actorId: priya.id, field: "created", from: null, to: "To Do", createdAt: created });
-      if (status.category !== "todo") s.events.push({ id: s.nextEventId++, workItemId: it.id, actorId: it.assigneeId ?? priya.id, field: "status", from: "To Do", to: status.name, createdAt: iso(-3) });
+      if (status.category !== "todo") s.events.push({ id: s.nextEventId++, workItemId: it.id, actorId: it.assigneeId ?? priya.id, field: "status", from: "To Do", to: status.name, createdAt: p.sprint?.state === "closed" ? iso(-9) : iso(-(1 + (i % 5))) });
       s.watchers.push({ workItemId: it.id, userId: priya.id });
       if (it.assigneeId && it.assigneeId !== priya.id) s.watchers.push({ workItemId: it.id, userId: it.assigneeId });
       if (it.sprintId) s.sprintItems.push({ sprintId: it.sprintId, workItemId: it.id, addedAfterStart: false, pointsAtStart: it.points, outcome: null });
