@@ -5,6 +5,7 @@ import { requireMember } from "@/lib/session";
 import { EmptyState } from "@/components/ui/display";
 import { ItemsTable } from "@/components/app/items-table";
 import { SearchForm } from "@/components/app/search-form";
+import { SaveFilterButton, SavedFilterList } from "@/components/app/saved-filters";
 import { PageSkeleton } from "@/components/app/skeletons";
 
 type Props = { searchParams: Promise<{ q?: string }> };
@@ -14,12 +15,25 @@ export default function Page(props: Props) {
     <Suspense fallback={<PageSkeleton />}><Results {...props} /></Suspense>
   </div></main>;
 }
+async function Saved({ q }: { q: string }) {
+  const { user } = await requireMember();
+  const filters = await data.listSavedFilters(user.id);
+  return (
+    <aside aria-labelledby="saved-h" className="lg:w-64 lg:shrink-0">
+      <h2 id="saved-h" className="mb-2 text-sm font-semibold text-fg-muted">Saved filters</h2>
+      <SavedFilterList filters={filters} current={q} />
+    </aside>
+  );
+}
 async function Results({ searchParams }: Props) {
   const [{ q = "" }, { user }] = await Promise.all([searchParams, requireMember()]);
   const r = q.trim() ? await data.search(user.id, q) : null;
   return (
-    <>
+    <div className="mt-3 flex flex-col gap-6 lg:flex-row-reverse">
+    <Saved q={q} />
+    <div className="min-w-0 flex-1">
       <SearchForm q={q} error={r && !r.ok ? r.error : undefined} />
+      {r?.ok && <div className="mt-3"><SaveFilterButton query={q} /></div>}
       <div className="mt-4">
         {!r ? <EmptyState icon={<Search />} title="Search across all your spaces" body="Type words to match summaries, or narrow down with fields like status:done or assignee:me." />
           : !r.ok ? null
@@ -29,6 +43,7 @@ async function Results({ searchParams }: Props) {
               <ItemsTable items={r.data.items} label="Search results" hrefPrefix="/browse/" />
             </>}
       </div>
-    </>
+    </div>
+    </div>
   );
 }

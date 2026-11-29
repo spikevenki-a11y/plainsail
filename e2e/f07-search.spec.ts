@@ -10,6 +10,40 @@ test.describe("F07 find work", () => {
     for (const lozenge of await page.getByRole("table", { name: "Search results" }).locator("tbody tr").allInnerTexts()) expect(lozenge).toMatch(/TO DO|To Do/i);
     await a11y("S13 results");
   });
+  test("F07-H2 save a search, share it, and only the owner can delete it", async ({ page, browser, a11y }) => {
+    await signInAs(page, "Priya Raman");
+    await page.goto("/search?q=" + encodeURIComponent("type:bug"));
+    await page.getByRole("button", { name: "Save this search" }).click();
+    await page.getByLabel("Filter name").fill("All bugs");
+    await page.getByRole("checkbox", { name: "Share with my team" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Saved “All bugs”").first()).toBeVisible();
+    await page.goto("/search?q=" + encodeURIComponent("assignee:me"));
+    await page.getByRole("button", { name: "Save this search" }).click();
+    await page.getByLabel("Filter name").fill("Mine only");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Saved filters" }).getByRole("link", { name: "Mine only" })).toBeVisible();
+    await a11y("S13 with saved filters");
+    // reuse in one click
+    await page.getByRole("list", { name: "Saved filters" }).getByRole("link", { name: "All bugs" }).click();
+    await expect(page).toHaveURL(/q=type%3Abug/);
+    // teammate sees the shared one only, and can't delete it
+    const sam = await (await browser.newContext()).newPage();
+    await signInAs(sam, "Sam Okafor");
+    await sam.goto("/search");
+    const list = sam.getByRole("list", { name: "Saved filters" });
+    await expect(list.getByRole("link", { name: /All bugs/ })).toBeVisible();
+    await expect(list.getByRole("link", { name: /Mine only/ })).toHaveCount(0);
+    await expect(sam.getByRole("button", { name: "Delete the filter All bugs" })).toHaveCount(0);
+    // owner deletes
+    await page.getByRole("button", { name: "Delete the filter Mine only" }).click();
+    await expect(page.getByRole("list", { name: "Saved filters" }).getByRole("link", { name: "Mine only" })).toHaveCount(0);
+  });
+  test("F07-E5 a broken search can't be saved", async ({ page }) => {
+    await signInAs(page, "Priya Raman");
+    await page.goto("/search?q=colour:red");
+    await expect(page.getByRole("button", { name: "Save this search" })).toHaveCount(0);
+  });
   test("F07-E1 unknown field", async ({ page }) => {
     await signInAs(page, "Priya Raman");
     await page.goto("/search?q=colour:red");

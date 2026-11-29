@@ -51,3 +51,5 @@ export const setSpaceRole = wrap(a.setSpaceRole);
 export const setOrgRole = wrap(a.setOrgRole);
 export const removeOrgMember = wrap(a.removeOrgMember);
 export const revokeInvite = wrap(a.revokeInvite);
+export const saveFilter = wrap(a.saveFilter);
+export const deleteFilter = wrap(a.deleteFilter);

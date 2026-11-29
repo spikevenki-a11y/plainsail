@@ -677,6 +677,39 @@ export async function createTargets(uid: string) {
   });
 }
 
+// ---------------------------------------------------------------- saved filters
+export type SavedFilter = { id: string; name: string; query: string; shared: boolean; mine: boolean; ownerName: string };
+export async function listSavedFilters(uid: string): Promise<SavedFilter[]> {
+  const orgs = await listOrgs(uid);
+  if (!orgs.length) return [];
+  return asUser(uid, (tx) => tx<SavedFilter[]>`
+    select f.id, f.name, f.query, f.shared, f.owner_id = ${uid} as mine, coalesce(p.display_name, 'Former member') as owner_name
+    from saved_filters f left join profiles p on p.id = f.owner_id
+    where f.org_id = ${orgs[0].id} order by (f.owner_id = ${uid}) desc, lower(f.name)`);
+}
+export async function saveFilter(uid: string, input: { name: string; query: string; shared: boolean }): Promise<T.Result<SavedFilter>> {
+  const orgs = await listOrgs(uid);
+  if (!orgs.length) return fail("Join a team first.");
+  const check = await search(uid, input.query);
+  if (!check.ok) return fail(`That search has a problem: ${check.error}`);
+  return guard(() => asUser(uid, async (tx) => {
+    const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from saved_filters where owner_id = ${uid}`;
+    if (n >= 100) return fail("You have 100 saved filters. Delete some first.");
+    const [dupe] = await tx`select 1 from saved_filters where owner_id = ${uid} and lower(name) = lower(${input.name.trim()})`;
+    if (dupe) return fail("You already have a filter with that name.");
+    const [f] = await tx<SavedFilter[]>`
+      insert into saved_filters (org_id, owner_id, name, query, shared) values (${orgs[0].id}, ${uid}, ${input.name.trim()}, ${input.query.trim()}, ${input.shared})
+      returning id, name, query, shared, true as mine, '' as owner_name`;
+    return ok(f);
+  }));
+}
+export async function deleteFilter(uid: string, id: string): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const r = await tx`delete from saved_filters where id = ${id} and owner_id = ${uid} returning 1`;
+    return r.length ? ok(undefined) : fail("Only the person who saved a filter can delete it.");
+  }));
+}
+
 // ---------------------------------------------------------------- roles (S19 space settings, People)
 export type SpacePerson = T.User & { orgRole: T.OrgRole; spaceRole: T.SpaceRole | null; source: "team" | "space" | "open" | "none" };
 export async function getSpaceSettings(uid: string, key: string) {

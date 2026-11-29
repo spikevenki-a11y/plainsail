@@ -153,3 +153,15 @@ export async function setOrgRole(orgId: string, userId: string, role: "owner" | 
 }
 export async function removeOrgMember(orgId: string, userId: string) { return run((u) => data.removeOrgMember(u, orgId, userId)); }
 export async function revokeInvite(inviteId: string) { return run((u) => data.revokeInvite(u, inviteId)); }
+
+// ---------------- saved filters
+export async function saveFilter(input: { name: string; query: string; shared: boolean }) {
+  const p = parse(z.object({
+    name: z.string().trim().min(1, "Name the filter.").max(80, "Filter names are limited to 80 characters."),
+    query: z.string().trim().min(1, "Search for something first.").max(500, "That search is too long to save."),
+    shared: z.boolean(),
+  }), input);
+  if (isErr(p)) return p;
+  return run((u) => data.saveFilter(u, p));
+}
+export async function deleteFilter(id: string) { return run((u) => data.deleteFilter(u, id)); }
