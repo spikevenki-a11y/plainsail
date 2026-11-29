@@ -152,5 +152,66 @@ await t("account deletion removes a solo team entirely", async () => {
   assert.equal(left.length, 0);
 });
 
+console.log("role management (0004)");
+const ana = id("ana@acme.test"), lena = id("lena@acme.test");
+const acme = (await asService((tx) => tx<{ id: string }[]>`select id from orgs where slug = 'acme-studio'`))[0].id;
+await t("an admin can't demote or remove the owner, even with raw SQL", async () => {
+  await asUser(ana, (tx) => tx`update org_members set role = 'member' where org_id = ${acme} and user_id = ${priya}`);
+  await asUser(ana, (tx) => tx`delete from org_members where org_id = ${acme} and user_id = ${priya}`);
+  const [r] = await asService((tx) => tx<{ role: string }[]>`select role from org_members where org_id = ${acme} and user_id = ${priya}`);
+  assert.equal(r.role, "owner"); // RLS filtered both statements to zero rows
+  const viaApi = await data.setOrgRole(ana, acme, priya, "member"); assert.equal(viaApi.ok, false);
+});
+await t("an admin can't make anyone an owner", async () => {
+  await rejects(asUser(ana, (tx) => tx`update org_members set role = 'owner' where org_id = ${acme} and user_id = ${lena}`), /row-level security/);
+  const r = await data.setOrgRole(ana, acme, lena, "owner"); assert.equal(r.ok, false);
+});
+await t("the last owner can't step down", async () => {
+  const r = await data.setOrgRole(priya, acme, priya, "admin"); assert.equal(r.ok, false); assert.match(!r.ok ? r.error : "", /at least one owner/);
+});
+await t("owner transfers ownership, then can step down", async () => {
+  assert.ok((await data.setOrgRole(priya, acme, ana, "owner")).ok);
+  assert.ok((await data.setOrgRole(priya, acme, priya, "admin")).ok);
+  assert.ok((await data.setOrgRole(ana, acme, priya, "owner")).ok); // and back
+  assert.ok((await data.setOrgRole(priya, acme, ana, "admin")).ok);
+});
+await t("members can't change roles", async () => {
+  const r = await data.setOrgRole(sam, acme, lena, "guest"); assert.equal(r.ok, false);
+  const s2 = await data.getSpaceContext(sam, "WEB"); assert.ok(typeof s2 !== "string");
+  const r2 = await data.setSpaceRole(sam, s2.space.id, lena, "viewer"); assert.equal(r2.ok, false);
+});
+await t("space admin makes a member a viewer; it takes effect", async () => {
+  const s2 = await data.getSpaceContext(priya, "WEB"); assert.ok(typeof s2 !== "string");
+  assert.ok((await data.setSpaceRole(priya, s2.space.id, lena, "viewer")).ok);
+  const asLena = await data.getSpaceContext(lena, "WEB"); assert.ok(typeof asLena !== "string"); assert.equal(asLena.role, "viewer");
+  const it = await data.createWorkItem(lena, { spaceId: s2.space.id, summary: "should fail" }); assert.equal(it.ok, false);
+  assert.ok((await data.setSpaceRole(priya, s2.space.id, lena, null)).ok);
+  const back = await data.getSpaceContext(lena, "WEB"); assert.ok(typeof back !== "string"); assert.equal(back.role, "member");
+});
+await t("team admins can't be downgraded per space", async () => {
+  const s2 = await data.getSpaceContext(priya, "WEB"); assert.ok(typeof s2 !== "string");
+  const r = await data.setSpaceRole(priya, s2.space.id, ana, "viewer"); assert.equal(r.ok, false);
+});
+await t("people from another team can't be added to a space", async () => {
+  const s2 = await data.getSpaceContext(priya, "WEB"); assert.ok(typeof s2 !== "string");
+  const stranger = await data.signUp("Strange Person", `strange${Date.now()}@else.test`); assert.ok(stranger.ok);
+  const r = await data.setSpaceRole(priya, s2.space.id, stranger.data.id, "member"); assert.equal(r.ok, false);
+});
+await t("removing someone from the team removes their space roles", async () => {
+  const s2 = await data.getSpaceContext(priya, "MOB"); assert.ok(typeof s2 !== "string");
+  assert.ok((await data.setSpaceRole(priya, s2.space.id, kenji, "member")).ok);
+  assert.ok((await data.removeOrgMember(priya, acme, kenji)).ok);
+  const left = await asService((tx) => tx`select 1 from space_members where user_id = ${kenji}`);
+  assert.equal(left.length, 0);
+  assert.equal(await data.getSpaceContext(kenji, "WEB"), "not_found");
+});
+await t("private space: team members without a role lose access", async () => {
+  const s2 = await data.getSpaceContext(priya, "OPS"); assert.ok(typeof s2 !== "string");
+  assert.ok((await data.updateSpace(priya, s2.space.id, { access: "private" })).ok);
+  assert.equal(await data.getSpaceContext(sam, "OPS"), "forbidden");
+  assert.ok((await data.updateSpace(priya, s2.space.id, { access: "open" })).ok);
+  assert.notEqual(await data.getSpaceContext(sam, "OPS"), "forbidden");
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);
 await sql().end();

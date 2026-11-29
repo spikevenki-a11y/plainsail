@@ -131,3 +131,24 @@ export async function completeSprint(sprintId: string, dest: string) { return ru
 export async function searchItems(q: string) {
   try { return await data.search(await uid(), q); } catch (e) { return { ok: false, error: (e as Error).message } as const; }
 }
+
+// ---------------- roles and space settings
+const spaceRoleSchema = z.enum(["admin", "member", "viewer"]);
+const orgRoleSchema = z.enum(["owner", "admin", "member", "guest"]);
+export async function updateSpaceSettings(spaceId: string, input: { name?: string; access?: "open" | "private"; leadId?: string | null }) {
+  const p = parse(z.object({ name: z.string().max(80, "Space names are limited to 80 characters.").optional(), access: z.enum(["open", "private"]).optional(), leadId: nullableId.optional() }), input);
+  if (isErr(p)) return p;
+  return run((u) => data.updateSpace(u, spaceId, p));
+}
+export async function setSpaceRole(spaceId: string, userId: string, role: "admin" | "member" | "viewer" | null) {
+  const p = parse(spaceRoleSchema.nullable(), role);
+  if (isErr(p)) return p;
+  return run((u) => data.setSpaceRole(u, spaceId, userId, p));
+}
+export async function setOrgRole(orgId: string, userId: string, role: "owner" | "admin" | "member" | "guest") {
+  const p = parse(orgRoleSchema, role);
+  if (isErr(p)) return p;
+  return run((u) => data.setOrgRole(u, orgId, userId, p));
+}
+export async function removeOrgMember(orgId: string, userId: string) { return run((u) => data.removeOrgMember(u, orgId, userId)); }
+export async function revokeInvite(inviteId: string) { return run((u) => data.revokeInvite(u, inviteId)); }

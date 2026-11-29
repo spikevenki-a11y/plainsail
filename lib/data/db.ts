@@ -60,6 +60,10 @@ export function friendly(e: unknown, fallback = "Something went wrong. Try again
     [/sprint not found or not future/, "This sprint has already started."],
     [/sprint not active/, "This sprint isn’t running."],
     [/destination sprint must be a future sprint/, "Pick a sprint that hasn’t started yet."],
+    [/a team needs at least one owner/, "A team needs at least one owner. Make someone else an owner first."],
+    [/only owners can transfer ownership/, "Only an owner can make someone an owner."],
+    [/new owner must be a member of the team/, "The new owner has to be a member (not a guest) of the team."],
+    [/that person is not in this team/, "That person isn’t in this team."],
     [/sprint state changes go through/, "Use Start sprint or Complete sprint to change a sprint’s state."],
   ];
   for (const [re, text] of known) { const m = msg.match(re); if (m) return text.replace("$1", m[1] ?? ""); }

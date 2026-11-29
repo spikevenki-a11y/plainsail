@@ -46,3 +46,8 @@ export const deleteSprint = wrap(a.deleteSprint);
 export const startSprint = wrap(a.startSprint);
 export const completeSprint = wrap(a.completeSprint);
 export const searchItems: typeof a.searchItems = (...args) => safe(a.searchItems(...args));
+export const updateSpaceSettings = wrap(a.updateSpaceSettings);
+export const setSpaceRole = wrap(a.setSpaceRole);
+export const setOrgRole = wrap(a.setOrgRole);
+export const removeOrgMember = wrap(a.removeOrgMember);
+export const revokeInvite = wrap(a.revokeInvite);

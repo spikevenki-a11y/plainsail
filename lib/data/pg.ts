@@ -668,6 +668,85 @@ export async function createTargets(uid: string) {
   });
 }
 
+// ---------------------------------------------------------------- roles (S19 space settings, People)
+export type SpacePerson = T.User & { orgRole: T.OrgRole; spaceRole: T.SpaceRole | null; source: "team" | "space" | "open" | "none" };
+export async function getSpaceSettings(uid: string, key: string) {
+  const ctx = await getSpaceContext(uid, key);
+  if (typeof ctx === "string") return ctx;
+  return asUser(uid, async (tx) => {
+    const people = await tx<SpacePerson[]>`
+      select p.id, p.display_name, coalesce(p.email, '') as email, p.avatar_url, p.time_zone, om.role as org_role,
+        case when om.role in ('owner','admin') then 'admin' when sm.role is not null then sm.role
+             when ${ctx.space.access} = 'open' and om.role = 'member' then 'member' end as space_role,
+        case when om.role in ('owner','admin') then 'team' when sm.role is not null then 'space'
+             when ${ctx.space.access} = 'open' and om.role = 'member' then 'open' else 'none' end as source
+      from org_members om join profiles p on p.id = om.user_id
+      left join space_members sm on sm.space_id = ${ctx.space.id} and sm.user_id = om.user_id
+      where om.org_id = ${ctx.space.orgId} order by p.display_name`;
+    return { ctx, people };
+  });
+}
+
+export async function updateSpace(uid: string, spaceId: string, p: { name?: string; access?: "open" | "private"; leadId?: string | null }): Promise<T.Result<undefined>> {
+  if (p.name !== undefined && !p.name.trim()) return fail("Give the space a name.");
+  return guard(() => asUser(uid, async (tx) => {
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail("Only space admins can change space settings.");
+    const cols: Record<string, unknown> = {};
+    if (p.name !== undefined) cols.name = p.name.trim();
+    if (p.access !== undefined) cols.access = p.access;
+    if (p.leadId !== undefined) cols.lead_id = p.leadId;
+    if (Object.keys(cols).length) await tx`update spaces set ${tx(cols)} where id = ${spaceId}`;
+    return ok(undefined);
+  }));
+}
+
+/** Explicit space role. Team owners and admins are always space admins, so their role here can't change. */
+export async function setSpaceRole(uid: string, spaceId: string, userId: string, role: T.SpaceRole | null): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail("Only space admins can change who has access.");
+    const [om] = await tx<{ role: T.OrgRole }[]>`select om.role from org_members om join spaces s on s.org_id = om.org_id where s.id = ${spaceId} and om.user_id = ${userId}`;
+    if (!om) return fail("That person isn’t in this team.");
+    if (om.role === "owner" || om.role === "admin") return fail("Team owners and admins are admins of every space. Change their team role on the People page.");
+    if (role === null) await tx`delete from space_members where space_id = ${spaceId} and user_id = ${userId}`;
+    else await tx`insert into space_members (space_id, user_id, role) values (${spaceId}, ${userId}, ${role}) on conflict (space_id, user_id) do update set role = excluded.role`;
+    return ok(undefined);
+  }));
+}
+
+export async function setOrgRole(uid: string, orgId: string, userId: string, role: T.OrgRole): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const [me] = await tx<{ role: T.OrgRole | null }[]>`select org_role(${orgId}) as role`;
+    const [them] = await tx<{ role: T.OrgRole }[]>`select role from org_members where org_id = ${orgId} and user_id = ${userId}`;
+    if (!me.role || (me.role !== "owner" && me.role !== "admin")) return fail("Only team admins can change roles.");
+    if (!them) return fail("That person isn’t in this team.");
+    if (them.role === role) return ok(undefined);
+    if (role === "owner") {
+      if (me.role !== "owner") return fail("Only an owner can make someone an owner.");
+      await tx`select transfer_ownership(${orgId}, ${userId}, true)`;
+      return ok(undefined);
+    }
+    if (them.role === "owner" && me.role !== "owner") return fail("Only an owner can change another owner’s role.");
+    const r = await tx`update org_members set role = ${role} where org_id = ${orgId} and user_id = ${userId} returning 1`;
+    return r.length ? ok(undefined) : fail("You can’t change that person’s role.");
+  }));
+}
+
+export async function removeOrgMember(uid: string, orgId: string, userId: string): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const [them] = await tx<{ role: T.OrgRole }[]>`select role from org_members where org_id = ${orgId} and user_id = ${userId}`;
+    if (!them) return fail("That person isn’t in this team.");
+    const r = await tx`delete from org_members where org_id = ${orgId} and user_id = ${userId} returning 1`;
+    return r.length ? ok(undefined) : fail(them.role === "owner" ? "Only an owner can remove another owner." : "Only team admins can remove people.");
+  }));
+}
+
+export async function revokeInvite(uid: string, inviteId: string): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const r = await tx`delete from invites where id = ${inviteId} and accepted_at is null returning 1`;
+    return r.length ? ok(undefined) : fail("That invite is already gone, or you can’t change it.");
+  }));
+}
+
 // ---------------------------------------------------------------- account
 export async function updateProfile(uid: string, p: { displayName: string; timeZone: string; emailNotifications: boolean }): Promise<T.Result<undefined>> {
   return guard(() => asUser(uid, async (tx) => {
