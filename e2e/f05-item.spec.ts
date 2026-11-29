@@ -11,9 +11,11 @@ test.describe("F05 update an item", () => {
     await panel.getByRole("textbox", { name: "Summary" }).fill("Remember the last payment method per person");
     await panel.getByRole("textbox", { name: "Summary" }).press("Enter");
     await expect(panel.getByRole("button", { name: /^Summary: Remember the last payment method per person/ })).toBeVisible();
-    await panel.getByRole("button", { name: /^Description:/ }).click();
-    await panel.getByRole("textbox", { name: "Description" }).fill("Line one\nLine two");
-    await panel.getByRole("textbox", { name: "Description" }).press("Control+Enter");
+    await panel.getByRole("button", { name: "Add a description…" }).click();
+    await panel.getByRole("textbox", { name: "Description" }).pressSequentially("Line one");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Line two");
+    await page.keyboard.press("Control+Enter");
     await expect(panel.getByText("Line two")).toBeVisible();
     await panel.getByRole("combobox", { name: "Assignee" }).click();
     await page.getByRole("option", { name: "Lena Fischer" }).click();
@@ -64,6 +66,47 @@ test.describe("F05 update an item", () => {
     await expect(b.getByText(/Someone else just changed this item/)).toBeVisible();
     const [{ summary }] = await db()`select summary from work_items w join spaces s on s.id = w.space_id where s.key = 'WEB' and w.number = 12`;
     expect(summary).toBe("Session expires while typing (tab A)");
+  });
+
+  test("F05-E7 rich text: markdown shortcuts and toolbar survive a reload", async ({ page, a11y }) => {
+    await signInAs(page, "Priya Raman");
+    await page.goto("/browse/WEB-14");
+    await page.getByRole("button", { name: "Add a description…" }).click();
+    const ed = page.getByRole("textbox", { name: "Description" });
+    await expect(ed).toBeFocused();
+    await a11y("S10 rich-text editor");
+    await page.keyboard.type("## Steps to check");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("- open the help centre");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("search for refunds");
+    await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Bold" }).click();
+    await page.keyboard.type("Must not crash");
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.reload();
+    const view = page.locator(".rich-text").first();
+    await expect(view.getByRole("heading", { name: "Steps to check" })).toBeVisible();
+    await expect(view.getByRole("listitem")).toHaveCount(2);
+    await expect(view.locator("strong", { hasText: "Must not crash" })).toBeVisible();
+    // search still finds words inside the rich text
+    await page.goto("/search?q=refunds");
+    await expect(page.getByRole("link", { name: /Group help articles by topic/ })).toBeVisible();
+  });
+
+  test("F05-E8 rich text: a javascript: link is refused", async ({ page }) => {
+    await signInAs(page, "Priya Raman");
+    await page.goto("/browse/WEB-18");
+    await page.getByRole("button", { name: "Add a description…" }).click();
+    await page.keyboard.type("click me");
+    await page.keyboard.press("Shift+Home");
+    await page.getByRole("button", { name: "Link" }).click();
+    await page.getByLabel("Link address").fill("javascript:alert(document.cookie)");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.reload();
+    const links = page.locator(".rich-text a");
+    for (const a of await links.all()) expect(await a.getAttribute("href")).not.toMatch(/^javascript:/i);
   });
 
   test("F05-E2 Esc cancels an edit", async ({ page }) => {

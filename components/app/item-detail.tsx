@@ -8,6 +8,8 @@ import { cn } from "@/lib/cn";
 import { Button, IconButton } from "@/components/ui/button";
 import { Avatar, PriorityIcon, StatusLozenge, WorkTypeIcon } from "@/components/ui/display";
 import { InlineEdit } from "@/components/ui/inline-edit";
+import { RichTextEditor, RichTextView } from "@/components/ui/rich-text";
+import { isEmptyDoc, textToDoc, type RichNode } from "@/lib/rich-text";
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger, Select, TabsBar } from "@/components/ui/overlays";
 import { Textarea } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -94,16 +96,7 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
       )}
     </div>
   );
-  const descBlock = (
-    <div>
-      <h2 className="mt-5 px-2 text-sm font-semibold text-fg-muted">Description</h2>
-      <InlineEdit
-        label="Description" multiline value={item.description} readOnly={readOnly} placeholder={readOnly ? "No description." : "Add a description…"}
-        className="whitespace-pre-wrap" textClass="text-md" onSave={(v) => save({ description: v }, { throwOnError: true, conflictCheck: true })}
-      />
-
-    </div>
-  );
+  const descBlock = <Description key={item.updatedAt} item={item} readOnly={readOnly} />;
   const childrenBlock = (detail.children.length > 0 || level >= 0) && (
         <section className="mt-5" aria-labelledby="children-h">
           <div className="flex items-center gap-2 px-2">
@@ -306,4 +299,39 @@ function renderMentions(text: string, names: string[]) {
   if (!names.length) return text;
   const re = new RegExp(`(@(?:${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}))`, "g");
   return text.split(re).map((part, i) => (part.startsWith("@") && names.includes(part.slice(1)) ? <span key={i} className="rounded-xs bg-accent-subtle px-0.5 text-fg-accent">{part}</span> : part));
+}
+
+/** Rich-text description: a read-only rendering, and an editor when you choose to edit. */
+function Description({ item, readOnly }: { item: ItemDetail["item"]; readOnly: boolean }) {
+  const doc: RichNode = item.descriptionDoc ?? textToDoc(item.description ?? "");
+  const empty = isEmptyDoc(doc);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string>();
+  const [pending, start] = useTransition();
+  return (
+    <section className="mt-5" aria-labelledby={`desc-${item.id}`}>
+      <div className="flex items-center gap-2 px-2">
+        <h2 id={`desc-${item.id}`} className="text-sm font-semibold text-fg-muted">Description</h2>
+        {!readOnly && !editing && !empty && <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Edit</Button>}
+      </div>
+      {editing ? (
+        <div className="mt-1">
+          <RichTextEditor initial={doc} label="Description" placeholder="Describe the work. Type ## for a heading, - for a list, ``` for code." saving={pending} error={error}
+            onCancel={() => { setEditing(false); setError(undefined); }}
+            onSave={(next) => start(async () => {
+              const r = await updateWorkItem(item.id, { descriptionDoc: next }, item.updatedAt);
+              if (!r.ok) setError(r.error); else { setError(undefined); setEditing(false); }
+            })} />
+        </div>
+      ) : empty ? (
+        readOnly ? <p className="px-2 py-1 text-fg-subtle">No description.</p>
+          : <button type="button" onClick={() => setEditing(true)} className="mt-1 block w-full rounded-sm px-2 py-2 text-left text-md text-fg-subtle hover:bg-surface-hover">Add a description…</button>
+      ) : (
+        // double-click to edit as a shortcut; the Edit button is the accessible way in
+        <div className="mt-1 rounded-sm px-2 py-1 hover:bg-surface" onDoubleClick={() => !readOnly && setEditing(true)}>
+          <RichTextView doc={doc} />
+        </div>
+      )}
+    </section>
+  );
 }

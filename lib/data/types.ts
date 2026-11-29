@@ -28,7 +28,7 @@ export type Sprint = {
 export type WorkItem = {
   id: string; orgId: string; spaceId: string; number: number; key: string;
   typeId: string; statusId: string; parentId: string | null; sprintId: string | null;
-  summary: string; description: string; priority: Priority;
+  summary: string; description: string; descriptionDoc?: import("../rich-text").RichNode | null; priority: Priority;
   assigneeId: string | null; reporterId: string | null; points: number | null;
   startDate: string | null; dueDate: string | null; labels: string[]; rank: string; flagged: boolean;
   resolvedAt: string | null; deletedAt: string | null; createdAt: string; updatedAt: string;

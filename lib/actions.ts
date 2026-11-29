@@ -98,6 +98,7 @@ const patchSchema = z.object({
   points: z.number({ message: "Points must be a number." }).min(0, "Points can't be negative.").max(100, "Points must be 100 or less.").nullable().optional(),
   startDate: z.string().nullable().optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-12-31.").nullable().optional(),
   labels: z.array(z.string().trim().min(1).max(40)).max(20).optional(), flagged: z.boolean().optional(),
+  descriptionDoc: z.unknown().optional(), // validated against lib/rich-text in the data layer
 }).strict();
 export async function updateWorkItem(itemId: string, patch: z.input<typeof patchSchema>, expectedUpdatedAt?: string) {
   const p = parse(patchSchema, patch);

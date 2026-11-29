@@ -4,6 +4,8 @@ import { generateNKeysBetween } from "fractional-indexing";
 import type * as T from "./types";
 import { asService, asUser, friendly, type Tx } from "./db";
 import { suggestKey } from "../keys";
+import postgres from "postgres";
+import { isEmptyDoc, parseDoc, textToDoc } from "../rich-text";
 
 /*
  * Postgres data layer. Same functions and shapes as the fake layer the screens were built on.
@@ -29,7 +31,7 @@ type Frag = any; // a postgres.js query fragment
 function items(tx: Tx, where: Frag, order?: Frag) {
   return tx<T.ItemView[]>`
     select wi.id, wi.org_id, wi.space_id, wi.number, sp.key || '-' || wi.number as key,
-      wi.type_id, wi.status_id, wi.parent_id, wi.sprint_id, wi.summary, wi.description_text as description,
+      wi.type_id, wi.status_id, wi.parent_id, wi.sprint_id, wi.summary, wi.description_text as description, wi.description as description_doc,
       wi.priority, wi.assignee_id, wi.reporter_id, wi.points::float8 as points, wi.start_date::text as start_date,
       wi.due_date::text as due_date, wi.labels, wi.rank, wi.flagged, wi.resolved_at, wi.deleted_at, wi.created_at, wi.updated_at,
       jsonb_build_object('id', wt.id, 'spaceId', wt.space_id, 'name', wt.name, 'level', wt.level, 'icon', wt.icon, 'position', wt.position) as type,
@@ -466,9 +468,9 @@ export async function createWorkItem(uid: string, input: CreateInput): Promise<T
     else next = (await tx<{ rank: string }[]>`select rank from work_items where space_id = ${input.spaceId} order by rank limit 1`)[0]?.rank ?? null;
     const [rank] = await ranksBetween(tx, input.spaceId, prev, next);
     const [row] = await tx<{ id: string }[]>`
-      insert into work_items (org_id, space_id, number, type_id, status_id, parent_id, sprint_id, summary, description_text, priority, assignee_id, points, labels, due_date, rank)
+      insert into work_items (org_id, space_id, number, type_id, status_id, parent_id, sprint_id, summary, description, description_text, priority, assignee_id, points, labels, due_date, rank)
       values ('00000000-0000-0000-0000-000000000000', ${input.spaceId}, 0, ${typeId}, ${statusId}, ${input.parentId ?? null}, ${sprintId}, ${input.summary.trim()},
-              ${input.description ?? ""}, ${input.priority ?? 3}, ${input.assigneeId ?? null}, ${input.points ?? null}, ${input.labels ?? []}::text[], ${input.dueDate ?? null}, ${rank})
+              ${input.description?.trim() ? tx.json(textToDoc(input.description) as unknown as postgres.JSONValue) : null}, ${input.description ?? ""}, ${input.priority ?? 3}, ${input.assigneeId ?? null}, ${input.points ?? null}, ${input.labels ?? []}::text[], ${input.dueDate ?? null}, ${rank})
       returning id`;
     const [view] = await items(tx, tx`wi.id = ${row.id}`);
     return ok(view);
@@ -477,7 +479,7 @@ export async function createWorkItem(uid: string, input: CreateInput): Promise<T
   return r;
 }
 
-export type ItemPatch = Partial<Pick<T.WorkItem, "summary" | "description" | "statusId" | "typeId" | "parentId" | "sprintId" | "assigneeId" | "priority" | "points" | "startDate" | "dueDate" | "labels" | "flagged">>;
+export type ItemPatch = Partial<Pick<T.WorkItem, "summary" | "description" | "descriptionDoc" | "statusId" | "typeId" | "parentId" | "sprintId" | "assigneeId" | "priority" | "points" | "startDate" | "dueDate" | "labels" | "flagged">>;
 export async function updateWorkItem(uid: string, id: string, patch: ItemPatch, expectedUpdatedAt?: string): Promise<T.Result<T.ItemView>> {
   let before: T.ItemView | undefined;
   const r = await guard(() => asUser(uid, async (tx) => {
@@ -488,6 +490,13 @@ export async function updateWorkItem(uid: string, id: string, patch: ItemPatch, 
     const map: [keyof ItemPatch, string][] = [["summary", "summary"], ["description", "description_text"], ["statusId", "status_id"], ["typeId", "type_id"], ["parentId", "parent_id"],
       ["sprintId", "sprint_id"], ["assigneeId", "assignee_id"], ["priority", "priority"], ["points", "points"], ["startDate", "start_date"], ["dueDate", "due_date"], ["labels", "labels"], ["flagged", "flagged"]];
     for (const [k, c] of map) if (k in patch && k !== "labels") cols[c] = k === "summary" ? String(patch.summary).trim() : patch[k];
+    if (patch.description !== undefined && patch.descriptionDoc === undefined) cols.description = patch.description.trim() ? tx.json(textToDoc(patch.description) as unknown as postgres.JSONValue) : null;
+    if (patch.descriptionDoc !== undefined) {
+      const parsed = patch.descriptionDoc ? parseDoc(patch.descriptionDoc) : null;
+      if (parsed && !parsed.ok) return fail(parsed.error);
+      cols.description = parsed && !isEmptyDoc(parsed.doc) ? tx.json(parsed.doc as unknown as postgres.JSONValue) : null;
+      cols.description_text = parsed ? parsed.text : "";
+    }
     if (patch.labels) await tx`update work_items set labels = ${patch.labels}::text[] where id = ${id}`;
     if (!Object.keys(cols).length) { const [after] = await items(tx, tx`wi.id = ${id}`); return ok(after); }
     const res = expectedUpdatedAt
