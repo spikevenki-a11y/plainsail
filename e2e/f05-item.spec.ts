@@ -200,4 +200,43 @@ test.describe("F05 update an item", () => {
     await page.goto("/s/WEB/board");
     await expect(page.getByText("We couldn’t find that page")).toBeVisible();
   });
+
+  test("F05-E9 markdown source mode: write markdown, see it rendered, mode is remembered", async ({ page, a11y }) => {
+    await signInAs(page, "Priya Raman");
+    await page.goto("/browse/WEB-16");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Add a description…" }).click();
+    await page.getByRole("button", { name: "Markdown" }).click();
+    const src = page.getByRole("textbox", { name: "Description (markdown)" });
+    await expect(src).toBeFocused();
+    await a11y("S10 markdown mode");
+    await src.fill("## Plan\n\n- measure first\n- then fix\n\nSee [the guide](https://example.com/guide) and **ship it**.");
+    await page.getByRole("button", { name: "Save" }).click();
+    const view = page.locator(".rich-text").first();
+    await expect(view.getByRole("heading", { name: "Plan" })).toBeVisible();
+    await expect(view.getByRole("listitem")).toHaveCount(2);
+    await expect(view.getByRole("link", { name: "the guide" })).toHaveAttribute("href", "https://example.com/guide");
+    await expect(view.locator("strong", { hasText: "ship it" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await page.reload();
+    await page.getByRole("region", { name: "Description" }).getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Description (markdown)" })).toHaveValue(/^## Plan/);
+    await page.getByRole("button", { name: "Markdown" }).click(); // back to rich, and remembered
+    await expect(page.getByRole("textbox", { name: "Description" }).getByRole("heading", { name: "Plan" })).toBeVisible();
+    await page.keyboard.press("Escape");
+  });
+
+  test("F05-E10 markdown mode can't sneak in a javascript: link", async ({ page }) => {
+    await signInAs(page, "Priya Raman");
+    await page.goto("/browse/WEB-17");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Add a description…" }).click();
+    await page.getByRole("button", { name: "Markdown" }).click();
+    await page.getByRole("textbox", { name: "Description (markdown)" }).fill("[click](javascript:alert(document.cookie)) <img src=x onerror=alert(1)>");
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator(".rich-text a[href^='javascript']")).toHaveCount(0);
+    await expect(page.locator("img[src='x']")).toHaveCount(0);
+    await page.evaluate(() => localStorage.removeItem("editor-mode"));
+  });
 });

@@ -3,7 +3,8 @@ import { Fragment, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
-import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, Quote, SquareCode, Link2, Undo2 } from "lucide-react";
+import { Markdown } from "@tiptap/markdown";
+import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, Quote, SquareCode, Link2, Undo2, FileCode2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
 import type { RichMark, RichNode } from "@/lib/rich-text";
@@ -58,6 +59,8 @@ const tools: Tool[] = [
   { label: "Code block", shortcut: "``` space", icon: <SquareCode />, active: (e) => e.isActive("codeBlock"), run: (e) => e.chain().focus().toggleCodeBlock().run() },
 ];
 
+const MODE_KEY = "editor-mode";
+
 /** Edit a document. Markdown shortcuts work as you type. Ctrl/Cmd+Enter saves, Esc cancels. */
 export function RichTextEditor({ initial, label, placeholder, onSave, onCancel, saving, error }: {
   initial: RichNode; label: string; placeholder?: string; saving?: boolean; error?: string;
@@ -71,6 +74,7 @@ export function RichTextEditor({ initial, label, placeholder, onSave, onCancel, 
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: false, autolink: true, protocols: ["http", "https", "mailto"], HTMLAttributes: { rel: "noopener noreferrer nofollow", target: "_blank" } } }),
       Placeholder.configure({ placeholder: placeholder ?? "" }),
+      Markdown,
     ],
     content: initial,
     editorProps: {
@@ -83,7 +87,22 @@ export function RichTextEditor({ initial, label, placeholder, onSave, onCancel, 
     },
   });
   const state = useEditorState({ editor, selector: (s) => (s.editor ? tools.map((t) => t.active(s.editor!)) : []) });
-  function submit() { if (editor) onSave(JSON.parse(JSON.stringify(editor.getJSON())) as RichNode) /* plain objects only: server actions can't send Tiptap's attrs objects */; }
+  // markdown source mode: the same document, edited as text. The choice is remembered in this browser.
+  const [mode, setMode] = useState<"rich" | "markdown">(() => { try { return localStorage.getItem(MODE_KEY) === "markdown" ? "markdown" : "rich"; } catch { return "rich"; } });
+  const [source, setSource] = useState<string | null>(null);
+  const shownSource = mode === "markdown" ? source ?? editor?.getMarkdown() ?? "" : "";
+  function switchMode(next: "rich" | "markdown") {
+    if (!editor || next === mode) return;
+    if (next === "markdown") setSource(editor.getMarkdown());
+    else { editor.commands.setContent(shownSource, { contentType: "markdown" }); setSource(null); }
+    setMode(next);
+    try { localStorage.setItem(MODE_KEY, next); } catch { /* private mode: fine */ }
+  }
+  function submit() {
+    if (!editor) return;
+    if (mode === "markdown") editor.commands.setContent(shownSource, { contentType: "markdown" });
+    onSave(JSON.parse(JSON.stringify(editor.getJSON())) as RichNode) /* plain objects only: server actions can't send Tiptap's attrs objects */;
+  }
   function applyLink() {
     if (!editor) return;
     const v = href.trim();
@@ -95,19 +114,23 @@ export function RichTextEditor({ initial, label, placeholder, onSave, onCancel, 
     <div className={cn("rounded-sm border-2 bg-bg", error ? "border-danger" : "border-focus")}>
       <div role="toolbar" aria-label={`${label} formatting`} className="flex flex-wrap items-center gap-0.5 border-b border-border p-1">
         {tools.map((t, i) => (
-          <button key={t.label} type="button" aria-pressed={!!state?.[i]} aria-label={t.label} title={`${t.label} (${t.shortcut})`} disabled={!editor}
+          <button key={t.label} type="button" aria-pressed={!!state?.[i]} aria-label={t.label} title={`${t.label} (${t.shortcut})`} disabled={!editor || mode === "markdown"}
             onMouseDown={(e) => e.preventDefault()} onClick={() => editor && t.run(editor)}
             className={cn("inline-flex size-7 items-center justify-center rounded-xs text-fg-muted hover:bg-surface-hover hover:text-fg [&>svg]:size-4", state?.[i] && "bg-accent-subtle text-fg-accent")}>
             {t.icon}
           </button>
         ))}
-        <button type="button" aria-label="Link" aria-pressed={!!editor?.isActive("link")} aria-expanded={linkOpen} title="Link" disabled={!editor}
+        <button type="button" aria-label="Link" aria-pressed={!!editor?.isActive("link")} aria-expanded={linkOpen} title="Link" disabled={!editor || mode === "markdown"}
           onMouseDown={(e) => e.preventDefault()} onClick={() => { setHref(editor?.getAttributes("link").href ?? ""); setLinkOpen(!linkOpen); }}
           className={cn("inline-flex size-7 items-center justify-center rounded-xs text-fg-muted hover:bg-surface-hover hover:text-fg [&>svg]:size-4", editor?.isActive("link") && "bg-accent-subtle text-fg-accent")}>
           <Link2 />
         </button>
-        <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!editor} onMouseDown={(e) => e.preventDefault()} onClick={() => editor?.chain().focus().undo().run()}
-          className="ml-auto inline-flex size-7 items-center justify-center rounded-xs text-fg-muted hover:bg-surface-hover hover:text-fg [&>svg]:size-4"><Undo2 /></button>
+        <button type="button" aria-pressed={mode === "markdown"} title="Edit as plain markdown" disabled={!editor} onClick={() => switchMode(mode === "markdown" ? "rich" : "markdown")}
+          className={cn("ml-auto inline-flex h-7 items-center gap-1 rounded-xs px-2 text-xs font-semibold text-fg-muted hover:bg-surface-hover hover:text-fg [&>svg]:size-4", mode === "markdown" && "bg-accent-subtle text-fg-accent")}>
+          <FileCode2 aria-hidden />Markdown
+        </button>
+        <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!editor || mode === "markdown"} onMouseDown={(e) => e.preventDefault()} onClick={() => editor?.chain().focus().undo().run()}
+          className="inline-flex size-7 items-center justify-center rounded-xs text-fg-muted hover:bg-surface-hover hover:text-fg [&>svg]:size-4"><Undo2 /></button>
       </div>
       {linkOpen && (
         <div className="flex items-center gap-2 border-b border-border p-2">
@@ -117,12 +140,20 @@ export function RichTextEditor({ initial, label, placeholder, onSave, onCancel, 
           <Button size="sm" variant="primary" onClick={applyLink}>{href.trim() ? "Apply" : "Remove link"}</Button>
         </div>
       )}
-      <EditorContent editor={editor} />
+      <div hidden={mode === "markdown"}><EditorContent editor={editor} /></div>
+      {mode === "markdown" && (
+        <textarea aria-label={`${label} (markdown)`} autoFocus value={shownSource} onChange={(e) => setSource(e.target.value)} spellCheck
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
+            if (e.key === "Escape") { e.preventDefault(); onCancel(); }
+          }}
+          className="block min-h-40 w-full resize-y bg-bg px-3 py-2 font-mono text-sm text-fg outline-none" />
+      )}
       {error && <p role="alert" className="px-3 pb-2 text-sm text-fg-danger">{error}</p>}
       <div className="flex items-center gap-2 border-t border-border p-2">
         <Button size="sm" variant="primary" loading={saving} onClick={submit}>Save</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <span className="ml-auto text-xs text-fg-subtle max-sm:hidden">Ctrl+Enter to save · Esc to cancel · Markdown shortcuts work</span>
+        <span className="ml-auto text-xs text-fg-subtle max-sm:hidden">{mode === "markdown" ? "Ctrl+Enter to save · Esc to cancel · Headings, lists, quotes, code and links" : "Ctrl+Enter to save · Esc to cancel · Markdown shortcuts work"}</span>
       </div>
     </div>
   );
