@@ -47,6 +47,12 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
     });
   }
 
+  // fields a space has switched off stay hidden, unless this item already has a value in them
+  const show = {
+    points: ctx.space.fields.points || item.points != null,
+    labels: ctx.space.fields.labels || item.labels.length > 0,
+    dueDate: ctx.space.fields.dueDate || !!item.dueDate,
+  };
   const statusOptions = ctx.statuses.map((s) => ({ value: s.id, label: s.name }));
   const parentOptions = level === 0
     ? [{ value: NONE, label: "No epic" }, ...detail.epics.map((e) => ({ value: e.id, label: `${e.key} ${e.summary}` }))]
@@ -148,7 +154,7 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
         <dt className="text-fg-muted">Priority</dt>
         <dd><Select label="Priority" size="sm" disabled={readOnly} value={String(item.priority)} onValueChange={(v) => set({ priority: Number(v) })}
           options={priorityNames.map((n, i) => ({ value: String(i + 1), label: n, icon: <PriorityIcon priority={(i + 1) as 1} /> }))} /></dd>
-        {level >= 0 && (<>
+        {level >= 0 && show.points && (<>
           <dt className="text-fg-muted">Story points</dt>
           <dd><InlineEdit label="Story points" value={item.points == null ? "" : String(item.points)} placeholder="None" readOnly={readOnly}
             onSave={async (v) => { const n = v === "" ? null : Number(v); if (n !== null && Number.isNaN(n)) throw new Error("Points must be a number."); await save({ points: n }, { throwOnError: true }); }} /></dd>
@@ -162,13 +168,17 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
           <dt className="text-fg-muted">Epic</dt>
           <dd><Select label="Epic" size="sm" disabled={readOnly} value={item.parentId ?? NONE} onValueChange={(v) => set({ parentId: v === NONE ? null : v })} options={parentOptions} /></dd>
         </>)}
+        {show.labels && (<>
         <dt className="text-fg-muted">Labels</dt>
         <dd><InlineEdit label="Labels" value={item.labels.join(", ")} placeholder="None" readOnly={readOnly}
           onSave={(v) => save({ labels: v.split(",").map((x) => x.trim()).filter(Boolean) }, { throwOnError: true })} /></dd>
+        </>)}
+        {show.dueDate && (<>
         <dt className="text-fg-muted"><label htmlFor={`due-${item.id}`}>Due date</label></dt>
         <dd><input id={`due-${item.id}`} type="date" disabled={readOnly} defaultValue={item.dueDate ?? ""} key={item.dueDate}
           onChange={(e) => set({ dueDate: e.target.value || null })}
           className="h-control-height-sm w-full rounded-sm border border-transparent bg-transparent px-2 hover:border-border-input disabled:text-fg-muted" /></dd>
+        </>)}
         <dt className="text-fg-muted">Reporter</dt>
         <dd className="flex items-center gap-2 px-2"><Avatar name={item.reporter?.displayName} size={20} /><span className="truncate">{item.reporter?.displayName ?? "Unknown"}</span></dd>
       </dl>

@@ -184,3 +184,16 @@ export async function addLink(sourceId: string, kind: "blocks" | "relates" | "du
   return run((u) => data.addLink(u, sourceId, kind, targetKey));
 }
 export async function removeLink(linkId: string) { return run((u) => data.removeLink(u, linkId)); }
+
+// ---------------- space fields and type defaults
+export async function updateSpaceFields(spaceId: string, input: { fields?: { points?: boolean; labels?: boolean; dueDate?: boolean }; cardFields?: string[] }) {
+  const p = parse(z.object({ spaceId: id, fields: z.object({ points: z.boolean().optional(), labels: z.boolean().optional(), dueDate: z.boolean().optional() }).strict().optional(), cardFields: z.array(z.enum(["epic", "labels", "priority", "points", "assignee", "dueDate"])).max(6).optional() }), { spaceId, ...input });
+  if (isErr(p)) return p;
+  return run((u) => data.updateSpaceFields(u, spaceId, { fields: p.fields, cardFields: p.cardFields }));
+}
+export async function setTypeDefaults(typeId: string, d: { assignee?: string | null; priority?: number; labels?: string[]; points?: number | null; description?: string }) {
+  const p = parse(z.object({ typeId: id, assignee: z.union([z.literal("creator"), id]).nullable().optional(), priority: z.number().int().min(1).max(5).optional(), labels: z.array(z.string().max(40)).max(10).optional(), points: z.number().min(0).max(100).nullable().optional(), description: z.string().max(2000).optional() }).strict(), { typeId, ...d });
+  if (isErr(p)) return p;
+  const { typeId: _t, ...rest } = p; void _t;
+  return run((u) => data.setTypeDefaults(u, typeId, rest as Parameters<typeof data.setTypeDefaults>[2]));
+}

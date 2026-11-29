@@ -36,10 +36,11 @@ export function seed(): Store {
   s.invites.push({ id: randomUUID(), orgId: org.id, email: "omar@acme.test", role: "member", createdAt: iso(-2), acceptedAt: null });
 
   function space(key: string, name: string, kind: "scrum" | "kanban", lead: T.User, extraStatuses: [string, T.StatusCategory][] = []) {
-    const sp: T.Space = { id: randomUUID(), orgId: org.id, key, name, kind, access: "open", leadId: lead.id, nextNumber: 1, enforceTransitions: false, createdAt: iso(-60), updatedAt: iso(-1) };
+    const sp: T.Space = { id: randomUUID(), orgId: org.id, key, name, kind, access: "open", leadId: lead.id, nextNumber: 1, enforceTransitions: false, createdAt: iso(-60), updatedAt: iso(-1),
+      fields: { points: true, labels: true, dueDate: true }, cardFields: ["epic", "labels", "priority", "points", "assignee"] };
     s.spaces.push(sp);
     const types = Object.fromEntries(([["Epic", 1, "epic"], ["Story", 0, "story"], ["Task", 0, "task"], ["Bug", 0, "bug"], ["Sub-task", -1, "subtask"]] as const)
-      .map(([n, level, icon], position) => { const t: T.WorkType = { id: randomUUID(), spaceId: sp.id, name: n, level, icon, position }; s.workTypes.push(t); return [icon, t]; })) as Record<T.WorkTypeIcon, T.WorkType>;
+      .map(([n, level, icon], position) => { const t: T.WorkType = { id: randomUUID(), spaceId: sp.id, name: n, level, icon, position, defaults: {} }; s.workTypes.push(t); return [icon, t]; })) as Record<T.WorkTypeIcon, T.WorkType>;
     const base: [string, T.StatusCategory][] = [["To Do", "todo"], ["In Progress", "in_progress"], ...extraStatuses, ["Done", "done"]];
     const statuses = base.map(([n, category], position) => { const st: T.Status = { id: randomUUID(), spaceId: sp.id, name: n, category, position }; s.statuses.push(st); return st; });
     const board: T.Board = { id: randomUUID(), spaceId: sp.id, name: `${key} board`, nextSprintNo: 1 };

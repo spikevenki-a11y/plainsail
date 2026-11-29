@@ -8,11 +8,11 @@ import { PriorityIcon, WorkTypeIcon } from "@/components/ui/display";
 import { useToast } from "@/components/ui/toast";
 import { createWorkItem } from "@/lib/client-actions";
 import { priorityNames } from "@/lib/format";
-import type { WorkTypeIcon as Icon } from "@/lib/data/types";
+import type { SpaceFields, TypeDefaults, WorkTypeIcon as Icon } from "@/lib/data/types";
 
 export type CreateTarget = {
-  spaceId: string; key: string; name: string; kind: "scrum" | "kanban";
-  types: { id: string; name: string; icon: Icon; level: number }[];
+  spaceId: string; key: string; name: string; kind: "scrum" | "kanban"; fields: SpaceFields; me: string;
+  types: { id: string; name: string; icon: Icon; level: number; defaults: TypeDefaults }[];
   people: { id: string; displayName: string }[];
   sprints: { id: string; name: string; state: string }[];
   epics: { id: string; key: string; summary: string }[];
@@ -40,6 +40,7 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
   const [another, setAnother] = useState(false);
   const [error, setError] = useState<string>();
   const summaryRef = useRef<HTMLInputElement>(null);
+  const [template, setTemplate] = useState("");
 
   // when the dialog opens, default to the space in the URL
   const pathname = usePathname();
@@ -51,6 +52,20 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
   }
   function chooseSpace(k: string) { setSpaceKey(k); setTypeId(""); setEpic(NONE); setSprint(NONE); }
   const effectiveType = creatable.some((x) => x.id === typeId) ? typeId : creatable.find((x) => x.name === "Task")?.id ?? creatable[0]?.id ?? "";
+  // start each type from its defaults (set in Space settings); the person can still change anything
+  const [prefilled, setPrefilled] = useState("");
+  const prefillKey = `${t?.key}:${effectiveType}:${open}`;
+  if (t && open && prefilled !== prefillKey) {
+    setPrefilled(prefillKey);
+    const d = creatable.find((x) => x.id === effectiveType)?.defaults ?? {};
+    const who = d.assignee === "creator" ? t.me : d.assignee ?? null;
+    setAssignee(who && t.people.some((u) => u.id === who) ? who : NONE);
+    setPriority(String(d.priority ?? 3));
+    setPoints(d.points != null ? String(d.points) : "");
+    // a template replaces the description only if the person hasn't written their own
+    if (!description.trim() || description === template) setDescription(d.description ?? "");
+    setTemplate(d.description ?? "");
+  }
 
   if (!t) {
     return (
@@ -71,12 +86,12 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
     start(async () => {
       const r = await createWorkItem({
         spaceId: t.spaceId, typeId: effectiveType, summary, description, assigneeId: assignee === NONE ? null : assignee, priority: Number(priority),
-        points: ptsNum, parentId: level === 0 && epic !== NONE ? epic : null, sprintId: sprint === NONE ? null : sprint, position: "top",
+        points: t.fields.points ? ptsNum : undefined, labels: (creatable.find((x) => x.id === effectiveType)?.defaults.labels) ?? undefined, parentId: level === 0 && epic !== NONE ? epic : null, sprintId: sprint === NONE ? null : sprint, position: "top",
       });
       if (!r.ok) { setError(r.error); return; }
       const key = (r.data as { key: string }).key;
       toast({ tone: "success", title: `${key} created`, action: { label: "View item", onClick: () => router.push(`/browse/${key}`) } });
-      setSummary(""); setDescription(""); setPoints("");
+      setSummary(""); setPrefilled(""); setDescription("");
       if (another) summaryRef.current?.focus(); else onOpenChange(false);
     });
   }
@@ -106,7 +121,7 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
         <Field label="Summary" required error={error}>{(p) => (
           <Input {...p} ref={summaryRef} autoFocus value={summary} onChange={(e) => setSummary(e.target.value)} maxLength={255} placeholder="What needs doing?" />
         )}</Field>
-        <Field label="Description" help="Plain text for now. Formatting comes with the rich-text editor.">{(p) => (
+        <Field label="Description" help="Plain text here. Add headings, lists and links after it’s created.">{(p) => (
           <Textarea {...p} rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
         )}</Field>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -116,7 +131,7 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
           <Field label="Priority">{(p) => (
             <Select id={p.id} label="Priority" value={priority} onValueChange={setPriority} options={priorityNames.map((n, i) => ({ value: String(i + 1), label: n, icon: <PriorityIcon priority={(i + 1) as 1} /> }))} />
           )}</Field>
-          <Field label="Story points" error={ptsErr}>{(p) => <Input {...p} inputMode="decimal" value={points} onChange={(e) => setPoints(e.target.value)} placeholder="e.g. 3" />}</Field>
+          {t.fields.points && <Field label="Story points" error={ptsErr}>{(p) => <Input {...p} inputMode="decimal" value={points} onChange={(e) => setPoints(e.target.value)} placeholder="e.g. 3" />}</Field>}
           {level === 0 && (
             <Field label="Epic">{(p) => (
               <Select id={p.id} label="Epic" value={epic} onValueChange={setEpic} options={[{ value: NONE, label: "None" }, ...t.epics.map((x) => ({ value: x.id, label: `${x.key} ${x.summary}` }))]} />

@@ -10,6 +10,7 @@ import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { Notice } from "@/components/app/auth-card";
 import { ScreenHeader } from "./screen-bits";
+import { SpaceFieldsSettings } from "./space-fields";
 import { setSpaceRole, updateSpaceSettings } from "@/lib/client-actions";
 import type { SpaceContext, SpaceRole, User, OrgRole } from "@/lib/data/types";
 
@@ -75,6 +76,8 @@ export function SpaceSettings({ ctx, people, me }: { ctx: SpaceContext; people: 
             </div>
           </fieldset>
         </section>
+
+        <SpaceFieldsSettings ctx={ctx} people={people.filter((p) => p.spaceRole === "admin" || p.spaceRole === "member").map((p) => ({ id: p.id, displayName: p.displayName }))} />
 
         <section aria-labelledby="people-h" className="rounded-md border border-border p-5">
           <h2 id="people-h" className="font-semibold">People and roles</h2>

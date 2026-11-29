@@ -260,5 +260,56 @@ console.log("gap-round probes (replica-test 2026-11-30)");
   });
 }
 
+console.log("space fields and type defaults (fixes.md #2, #4, #5)");
+{
+  const web = await data.getSpaceContext(priya, "WEB"); assert.ok(typeof web !== "string");
+  await t("new spaces start simple: scrum has points only, kanban nothing optional", async () => {
+    const o = (await data.listOrgs(priya))[0];
+    const a = await data.createSpace(priya, o.id, { key: "SIMP", name: "Simple scrum", kind: "scrum" }); assert.ok(a.ok);
+    const b = await data.createSpace(priya, o.id, { key: "SIMK", name: "Simple kanban", kind: "kanban" }); assert.ok(b.ok);
+    assert.deepEqual(a.data.fields, { points: true, labels: false, dueDate: false });
+    assert.deepEqual(b.data.fields, { points: false, labels: false, dueDate: false });
+    assert.deepEqual(a.data.cardFields, ["epic", "priority", "points", "assignee"]);
+  });
+  await t("only space admins change fields; bad card fields are refused", async () => {
+    assert.equal((await data.updateSpaceFields(sam, web.space.id, { fields: { labels: false } })).ok, false);
+    assert.equal((await data.updateSpaceFields(priya, web.space.id, { cardFields: ["epic", "epic"] as never })).ok, false);
+    assert.equal((await data.updateSpaceFields(priya, web.space.id, { cardFields: ["secret"] as never })).ok, false);
+    await rejects(asUser(priya, (tx) => tx`update spaces set fields = '{"evil": 1}' where id = ${web.space.id}`), /spaces_fields_shape/);
+    const ok = await data.updateSpaceFields(priya, web.space.id, { cardFields: ["assignee", "epic"] }); assert.ok(ok.ok);
+    const again = await data.getSpaceContext(priya, "WEB"); assert.ok(typeof again !== "string");
+    assert.deepEqual(again.space.cardFields, ["epic", "assignee"]); // stored in card order
+    await data.updateSpaceFields(priya, web.space.id, { cardFields: ["epic", "labels", "priority", "points", "assignee"] });
+  });
+  await t("type defaults apply on create, and an explicit value wins", async () => {
+    const bug = web.types.find((x) => x.name === "Bug")!;
+    const d = await data.setTypeDefaults(priya, bug.id, { assignee: "creator", priority: 2, labels: ["triage"], points: 1, description: "Steps to reproduce:" });
+    assert.ok(d.ok, d.ok ? "" : d.error);
+    const c = await data.createWorkItem(sam, { spaceId: web.space.id, typeId: bug.id, summary: "Defaults check" }); assert.ok(c.ok);
+    assert.equal(c.data.assigneeId, sam); assert.equal(c.data.priority, 2); assert.deepEqual(c.data.labels, ["triage"]); assert.equal(c.data.points, 1);
+    const det = await data.getItemDetail(sam, c.data.key); assert.ok(typeof det !== "string"); assert.equal(det.item.description, "Steps to reproduce:");
+    const c2 = await data.createWorkItem(sam, { spaceId: web.space.id, typeId: bug.id, summary: "Explicit", priority: 5, assigneeId: null }); assert.ok(c2.ok);
+    assert.equal(c2.data.priority, 5); assert.equal(c2.data.assigneeId, null);
+    await data.setTypeDefaults(priya, bug.id, {});
+  });
+  await t("type defaults: validation and who may set them", async () => {
+    const task = web.types.find((x) => x.name === "Task")!;
+    assert.equal((await data.setTypeDefaults(sam, task.id, { priority: 1 })).ok, false);
+    assert.equal((await data.setTypeDefaults(priya, task.id, { labels: ["two words"] })).ok, false);
+    assert.equal((await data.setTypeDefaults(priya, task.id, { priority: 9 as never })).ok, false);
+    const stranger = await data.signUp("Def Stranger", `def${Date.now()}@else.test`); assert.ok(stranger.ok);
+    assert.equal((await data.setTypeDefaults(priya, task.id, { assignee: stranger.data.id })).ok, false);
+  });
+  await t("a default assignee who can't work in the space any more is skipped", async () => {
+    const task = web.types.find((x) => x.name === "Task")!;
+    assert.ok((await data.setTypeDefaults(priya, task.id, { assignee: lena })).ok);
+    assert.ok((await data.setSpaceRole(priya, web.space.id, lena, "viewer")).ok);
+    const c = await data.createWorkItem(priya, { spaceId: web.space.id, typeId: task.id, summary: "Lena is a viewer now" }); assert.ok(c.ok);
+    assert.equal(c.data.assigneeId, null);
+    assert.ok((await data.setSpaceRole(priya, web.space.id, lena, null)).ok);
+    await data.setTypeDefaults(priya, task.id, {});
+  });
+}
+
 console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);
 await sql().end();

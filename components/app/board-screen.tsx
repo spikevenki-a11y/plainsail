@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { createContext, useContext, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, useDroppable, useSensor, useSensors,
   type DragEndEvent, type DragOverEvent, type DragStartEvent, type Announcements,
@@ -16,11 +16,15 @@ import { useToast } from "@/components/ui/toast";
 import { ScreenHeader, FilterBar, matches, ItemPanel, CompleteSprintModal, noFilters, type Filters } from "./screen-bits";
 import { createWorkItem, moveCard } from "@/lib/client-actions";
 import { daysLeft } from "@/lib/format";
-import type { BoardView, ItemDetail, ItemView } from "@/lib/data/types";
+import type { BoardView, CardField, ItemDetail, ItemView } from "@/lib/data/types";
 
 type Cols = Record<string, string[]>;
 
-export function BoardScreen({ view, detail, notFoundKey, me }: { view: BoardView; detail: ItemDetail | null; notFoundKey?: string; me: string }) {
+export function BoardScreen(props: { view: BoardView; detail: ItemDetail | null; notFoundKey?: string; me: string }) {
+  const cardFields = useMemo(() => new Set(props.view.ctx.space.cardFields), [props.view.ctx.space.cardFields]);
+  return <CardFieldsContext.Provider value={cardFields}><BoardScreenInner {...props} /></CardFieldsContext.Provider>;
+}
+function BoardScreenInner({ view, detail, notFoundKey, me }: { view: BoardView; detail: ItemDetail | null; notFoundKey?: string; me: string }) {
   const { ctx, sprint } = view;
   const toast = useToast();
   const [, start] = useTransition();
@@ -220,14 +224,29 @@ function Card({ item, selected, base, dragging, menu }: { item: ItemView; select
     </article>
   );
 }
+const dayFmt = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
+const noSubscribe = () => () => {};
+/** "Due Dec 4", or "Overdue · Dec 4" once that day has passed in the viewer's own calendar (checked in the browser only). */
+function DueChip({ date, done }: { date: string; done: boolean }) {
+  const today = useSyncExternalStore(noSubscribe, () => new Date().toLocaleDateString("en-CA"), () => null);
+  const overdue = !done && today !== null && date < today;
+  return <span className={cn("rounded-xs px-1.5 text-xs", overdue ? "bg-danger-subtle text-fg-danger" : "bg-surface-sunken text-fg-muted")}>{overdue ? "Overdue · " : "Due "}{dayFmt.format(new Date(`${date}T00:00:00Z`))}</span>;
+}
+
+/** Which optional fields cards show; set per space in Space settings. */
+const CardFieldsContext = createContext<ReadonlySet<CardField>>(new Set(["epic", "labels", "priority", "points", "assignee"]));
 function CardBody({ item, done }: { item: ItemView; done: boolean }) {
+  const f = useContext(CardFieldsContext);
+  const epic = f.has("epic") && item.epic, labels = f.has("labels") ? item.labels : [];
+  const due = f.has("dueDate") && item.dueDate;
   return (
     <>
       <p className="line-clamp-3 break-words text-base text-fg">{item.summary}</p>
-      {(item.epic || item.labels.length > 0) && (
+      {(epic || labels.length > 0 || due) && (
         <div className="mt-2 flex flex-wrap gap-1">
-          {item.epic && <span className="max-w-full truncate rounded-xs bg-surface-sunken px-1.5 text-xs uppercase tracking-wide text-fg-muted">{item.epic.summary}</span>}
-          {item.labels.map((l) => <span key={l} className="rounded-xs border border-border px-1.5 text-xs text-fg-muted">{l}</span>)}
+          {epic && <span className="max-w-full truncate rounded-xs bg-surface-sunken px-1.5 text-xs uppercase tracking-wide text-fg-muted">{item.epic!.summary}</span>}
+          {labels.map((l) => <span key={l} className="rounded-xs border border-border px-1.5 text-xs text-fg-muted">{l}</span>)}
+          {due && <DueChip date={item.dueDate!} done={done} />}
         </div>
       )}
       <div className="mt-3 flex items-center gap-2">
@@ -236,9 +255,9 @@ function CardBody({ item, done }: { item: ItemView; done: boolean }) {
         {item.flagged && <Flag className="size-3.5 text-fg-warning" aria-label="Flagged" />}
         {item.childCount > 0 && <span role="img" className="text-xs text-fg-muted" aria-label={`${item.childDone} of ${item.childCount} sub-tasks done`}>{item.childDone}/{item.childCount}</span>}
         <span className="ml-auto flex items-center gap-2">
-          <PriorityIcon priority={item.priority} />
-          {item.points != null && <Badge>{item.points}</Badge>}
-          <Avatar name={item.assignee?.displayName} size={24} />
+          {f.has("priority") && <PriorityIcon priority={item.priority} />}
+          {f.has("points") && item.points != null && <Badge>{item.points}</Badge>}
+          {f.has("assignee") && <Avatar name={item.assignee?.displayName} size={24} />}
         </span>
       </div>
     </>

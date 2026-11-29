@@ -15,9 +15,18 @@ export type Space = {
   id: string; orgId: string; key: string; name: string; kind: "scrum" | "kanban";
   access: "open" | "private"; leadId: string | null; nextNumber: number; enforceTransitions: boolean;
   createdAt: string; updatedAt: string;
+  /** Optional fields this space uses. Summary, type, status, assignee, priority, epic and sprint are always on. */
+  fields: SpaceFields;
+  /** What board cards show besides summary, type and key. */
+  cardFields: CardField[];
 };
+export type SpaceFields = { points: boolean; labels: boolean; dueDate: boolean };
+export const CARD_FIELDS = ["epic", "labels", "priority", "points", "assignee", "dueDate"] as const;
+export type CardField = (typeof CARD_FIELDS)[number];
+/** What new items of a type start with. "creator" means whoever creates the item. */
+export type TypeDefaults = { assignee?: "creator" | string | null; priority?: 1 | 2 | 3 | 4 | 5; labels?: string[]; points?: number | null; description?: string };
 export type SpaceMember = { spaceId: string; userId: string; role: SpaceRole };
-export type WorkType = { id: string; spaceId: string; name: string; level: -1 | 0 | 1; icon: WorkTypeIcon; position: number };
+export type WorkType = { id: string; spaceId: string; name: string; level: -1 | 0 | 1; icon: WorkTypeIcon; position: number; defaults: TypeDefaults };
 export type Status = { id: string; spaceId: string; name: string; category: StatusCategory; position: number };
 export type Board = { id: string; spaceId: string; name: string; nextSprintNo: number };
 export type BoardColumn = { id: string; boardId: string; name: string; position: number; wipMax: number | null; statusIds: string[] };

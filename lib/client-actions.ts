@@ -58,3 +58,5 @@ export const confirmAttachment = wrap(a.confirmAttachment);
 export const deleteAttachment = wrap(a.deleteAttachment);
 export const addLink = wrap(a.addLink);
 export const removeLink = wrap(a.removeLink);
+export const updateSpaceFields = wrap(a.updateSpaceFields);
+export const setTypeDefaults = wrap(a.setTypeDefaults);

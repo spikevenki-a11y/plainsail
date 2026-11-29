@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes, createHash } from "node:crypto";
 import { generateNKeysBetween } from "fractional-indexing";
 import type * as T from "./types";
+import { CARD_FIELDS } from "./types";
 import { asService, asUser, friendly, type Tx } from "./db";
 import { suggestKey } from "../keys";
 import postgres from "postgres";
@@ -68,7 +69,7 @@ async function ctxFor(tx: Tx, space: T.Space): Promise<T.SpaceContext | null> {
   const role = await spaceRole(tx, space.id);
   if (!role) return null;
   const [org] = await tx<T.Org[]>`select id, name, slug, plan, seat_limit from orgs where id = ${space.orgId}`;
-  const types = await tx<T.WorkType[]>`select id, space_id, name, level, icon, position from work_types where space_id = ${space.id} order by position`;
+  const types = await tx<T.WorkType[]>`select id, space_id, name, level, icon, position, defaults from work_types where space_id = ${space.id} order by position`;
   const statuses = await tx<T.Status[]>`select id, space_id, name, category, position from statuses where space_id = ${space.id} order by position`;
   const [board] = await tx<T.Board[]>`select id, space_id, name, next_sprint_no from boards where space_id = ${space.id} order by created_at limit 1`;
   const columns = await tx<T.BoardColumn[]>`
@@ -86,7 +87,7 @@ async function ctxFor(tx: Tx, space: T.Space): Promise<T.SpaceContext | null> {
   return { space, org, role, types, statuses, board, columns, people };
 }
 
-const spaceCols = (tx: Tx) => tx`s.id, s.org_id, s.key, s.name, s.kind, s.access, s.lead_id, s.next_number, s.enforce_transitions, s.created_at, s.updated_at`;
+const spaceCols = (tx: Tx) => tx`s.id, s.org_id, s.key, s.name, s.kind, s.access, s.lead_id, s.next_number, s.enforce_transitions, s.created_at, s.updated_at, s.fields, s.card_fields`;
 async function spaceByKey(tx: Tx, key: string) {
   // RLS on spaces already limits this to spaces the user can read; a key alone can exist in two orgs
   const rows = await tx<T.Space[]>`select ${spaceCols(tx)} from spaces s where s.key = ${key.toUpperCase()} order by s.created_at limit 1`;
@@ -373,6 +374,8 @@ export async function createSpace(uid: string, orgId: string, input: { key: stri
     const [r] = await tx<{ role: string | null }[]>`select org_role(${orgId}) as role`;
     if (!r?.role || r.role === "guest") return fail("Only members can create spaces.");
     const [{ id }] = await tx<{ id: string }[]>`select create_space(${orgId}, ${input.key}, ${input.name}, ${input.kind}) as id`;
+    // simple by default: scrum spaces need points for planning and reports; nothing else optional is on
+    if (input.kind === "scrum") await tx`update spaces set fields = fields || '{"points": true}'::jsonb where id = ${id}`;
     const [sp] = await tx<T.Space[]>`select ${spaceCols(tx)} from spaces s where s.id = ${id}`;
     return ok(sp);
   }));
@@ -470,7 +473,14 @@ export async function createWorkItem(uid: string, input: CreateInput): Promise<T
       select cs.status_id as id from boards b join board_columns c on c.board_id = b.id join column_statuses cs on cs.column_id = c.id join statuses s on s.id = cs.status_id
       where b.space_id = ${input.spaceId} order by c.position, s.position limit 1`)[0]?.id;
     let sprintId = input.sprintId ?? null;
-    const [lvl] = await tx<{ level: number }[]>`select level from work_types where id = ${typeId}`;
+    const [lvl] = await tx<{ level: number; defaults: T.TypeDefaults }[]>`select level, defaults from work_types where id = ${typeId} and space_id = ${input.spaceId}`;
+    if (!lvl) return fail("Pick a work type from this space.");
+    const d = lvl.defaults ?? {};
+    // a default assignee only applies if they can still work in this space
+    const defAssignee = d.assignee === "creator" ? uid : d.assignee ?? null;
+    const assigneeId = input.assigneeId !== undefined ? input.assigneeId
+      : defAssignee && canWrite((await tx<{ role: T.SpaceRole | null }[]>`select space_role_of(${input.spaceId}, ${defAssignee}) as role`)[0]?.role ?? null) ? defAssignee : null;
+    const description = input.description?.trim() ? input.description : d.description ?? "";
     if (input.parentId && lvl?.level === -1) sprintId = (await tx<{ sprintId: string | null }[]>`select sprint_id from work_items where id = ${input.parentId}`)[0]?.sprintId ?? null;
     let prev: string | null = null, next: string | null = null;
     if (input.afterId) {
@@ -482,7 +492,7 @@ export async function createWorkItem(uid: string, input: CreateInput): Promise<T
     const [row] = await tx<{ id: string }[]>`
       insert into work_items (org_id, space_id, number, type_id, status_id, parent_id, sprint_id, summary, description, description_text, priority, assignee_id, points, labels, due_date, rank)
       values ('00000000-0000-0000-0000-000000000000', ${input.spaceId}, 0, ${typeId}, ${statusId}, ${input.parentId ?? null}, ${sprintId}, ${input.summary.trim()},
-              ${input.description?.trim() ? tx.json(textToDoc(input.description) as unknown as postgres.JSONValue) : null}, ${input.description ?? ""}, ${input.priority ?? 3}, ${input.assigneeId ?? null}, ${input.points ?? null}, ${input.labels ?? []}::text[], ${input.dueDate ?? null}, ${rank})
+              ${description.trim() ? tx.json(textToDoc(description) as unknown as postgres.JSONValue) : null}, ${description}, ${input.priority ?? d.priority ?? 3}, ${assigneeId}, ${input.points !== undefined ? input.points : d.points ?? null}, ${input.labels ?? d.labels ?? []}::text[], ${input.dueDate ?? null}, ${rank})
       returning id`;
     const [view] = await items(tx, tx`wi.id = ${row.id}`);
     return ok(view);
@@ -672,13 +682,13 @@ export async function createTargets(uid: string) {
   const orgs = await listOrgs(uid);
   if (!orgs.length) return [];
   return asUser(uid, async (tx) => {
-    const spaces = await tx<{ id: string; key: string; name: string; kind: "scrum" | "kanban"; role: T.SpaceRole }[]>`
-      select s.id, s.key, s.name, s.kind, space_role(s.id) as role from spaces s where s.org_id = ${orgs[0].id} and s.archived_at is null order by s.name`;
+    const spaces = await tx<{ id: string; key: string; name: string; kind: "scrum" | "kanban"; role: T.SpaceRole; fields: T.SpaceFields }[]>`
+      select s.id, s.key, s.name, s.kind, s.fields, space_role(s.id) as role from spaces s where s.org_id = ${orgs[0].id} and s.archived_at is null order by s.name`;
     const out = [];
     for (const sp of spaces.filter((x) => canWrite(x.role))) {
       out.push({
-        spaceId: sp.id, key: sp.key, name: sp.name, kind: sp.kind,
-        types: await tx<{ id: string; name: string; icon: T.WorkTypeIcon; level: number }[]>`select id, name, icon, level from work_types where space_id = ${sp.id} order by position`,
+        spaceId: sp.id, key: sp.key, name: sp.name, kind: sp.kind, fields: sp.fields, me: uid,
+        types: await tx<{ id: string; name: string; icon: T.WorkTypeIcon; level: number; defaults: T.TypeDefaults }[]>`select id, name, icon, level, defaults from work_types where space_id = ${sp.id} order by position`,
         people: await tx<{ id: string; displayName: string }[]>`select p.id, p.display_name from org_members om join profiles p on p.id = om.user_id where om.org_id = ${orgs[0].id} and om.role <> 'guest' order by p.display_name`,
         sprints: await tx<{ id: string; name: string; state: string }[]>`select s.id, s.name, s.state from sprints s join boards b on b.id = s.board_id where b.space_id = ${sp.id} and s.state <> 'closed' order by s.position`,
         epics: await tx<{ id: string; key: string; summary: string }[]>`
@@ -922,6 +932,52 @@ export async function getSpaceSettings(uid: string, key: string) {
       where om.org_id = ${ctx.space.orgId} order by p.display_name`;
     return { ctx, people };
   });
+}
+
+/** Optional fields and card fields (space admins). Turning a field off hides it; values are kept. */
+export async function updateSpaceFields(uid: string, spaceId: string, p: { fields?: Partial<T.SpaceFields>; cardFields?: T.CardField[] }): Promise<T.Result<undefined>> {
+  if (p.cardFields && (new Set(p.cardFields).size !== p.cardFields.length || p.cardFields.some((f) => !CARD_FIELDS.includes(f)))) return fail("Pick card fields from the list.");
+  return guard(() => asUser(uid, async (tx) => {
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail("Only space admins can change space settings.");
+    if (p.fields) {
+      const patch = Object.fromEntries(Object.entries(p.fields).filter(([k, v]) => ["points", "labels", "dueDate"].includes(k) && typeof v === "boolean"));
+      await tx`update spaces set fields = fields || ${tx.json(patch)} where id = ${spaceId}`;
+    }
+    if (p.cardFields) {
+      // keep the order the cards use, whatever order they were picked in
+      const ordered = CARD_FIELDS.filter((f) => p.cardFields!.includes(f));
+      await tx`update spaces set card_fields = ${ordered}::text[] where id = ${spaceId}`;
+    }
+    return ok(undefined);
+  }));
+}
+
+/** What new items of a type start with (space admins). */
+export async function setTypeDefaults(uid: string, typeId: string, d: T.TypeDefaults): Promise<T.Result<T.TypeDefaults>> {
+  const clean: T.TypeDefaults = {};
+  if (d.assignee !== undefined && d.assignee !== null) {
+    if (d.assignee !== "creator" && !/^[0-9a-f-]{36}$/.test(d.assignee)) return fail("Pick an assignee from the list.");
+    clean.assignee = d.assignee;
+  }
+  if (d.priority !== undefined) { if (![1, 2, 3, 4, 5].includes(d.priority)) return fail("Pick a priority from the list."); clean.priority = d.priority; }
+  if (d.labels !== undefined) {
+    const labels = [...new Set(d.labels.map((l) => l.trim()).filter(Boolean))];
+    if (labels.length > 10 || labels.some((l) => l.length > 40 || /\s/.test(l))) return fail("Up to 10 labels, each one word of 40 characters or fewer.");
+    if (labels.length) clean.labels = labels;
+  }
+  if (d.points !== undefined && d.points !== null) { if (!Number.isFinite(d.points) || d.points < 0 || d.points > 100) return fail("Points must be a number from 0 to 100."); clean.points = d.points; }
+  if (d.description !== undefined && d.description.trim()) { if (d.description.length > 2000) return fail("Description templates are limited to 2,000 characters."); clean.description = d.description; }
+  return guard(() => asUser(uid, async (tx) => {
+    const [t] = await tx<{ spaceId: string }[]>`select space_id from work_types where id = ${typeId}`;
+    if (!t) return fail("That work type no longer exists.");
+    if ((await spaceRole(tx, t.spaceId)) !== "admin") return fail("Only space admins can change space settings.");
+    if (clean.assignee && clean.assignee !== "creator") {
+      const [r] = await tx<{ role: T.SpaceRole | null }[]>`select space_role_of(${t.spaceId}, ${clean.assignee}) as role`;
+      if (!canWrite(r?.role ?? null)) return fail("The default assignee has to be able to work in this space.");
+    }
+    await tx`update work_types set defaults = ${tx.json(clean as postgres.JSONValue)} where id = ${typeId}`;
+    return ok(clean);
+  }));
 }
 
 export async function updateSpace(uid: string, spaceId: string, p: { name?: string; access?: "open" | "private"; leadId?: string | null }): Promise<T.Result<undefined>> {

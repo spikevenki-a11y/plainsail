@@ -22,7 +22,7 @@ await sql.begin(async (tx) => {
   for (const o of s.orgs) await tx`insert into orgs (id, name, slug, plan, seat_limit, created_by) values (${o.id}, ${o.name}, ${o.slug}, ${o.plan}, ${o.seatLimit}, ${s.users[0].id})`;
   for (const m of s.orgMembers) await tx`insert into org_members (org_id, user_id, role) values (${m.orgId}, ${m.userId}, ${m.role})`;
   for (const i of s.invites) await tx`insert into invites (id, org_id, email, role, token_hash, created_at) values (${i.id}, ${i.orgId}, ${i.email}, ${i.role}, ${"seed-" + i.id}, ${i.createdAt})`;
-  for (const sp of s.spaces) await tx`insert into spaces (id, org_id, key, name, kind, access, lead_id, next_number, enforce_transitions, created_at) values (${sp.id}, ${sp.orgId}, ${sp.key}, ${sp.name}, ${sp.kind}, ${sp.access}, ${sp.leadId}, ${sp.nextNumber}, false, ${sp.createdAt})`;
+  for (const sp of s.spaces) await tx`insert into spaces (id, org_id, key, name, kind, access, lead_id, next_number, enforce_transitions, created_at, fields, card_fields) values (${sp.id}, ${sp.orgId}, ${sp.key}, ${sp.name}, ${sp.kind}, ${sp.access}, ${sp.leadId}, ${sp.nextNumber}, false, ${sp.createdAt}, ${tx.json({ points: true, labels: true, dueDate: true })}, ${['epic', 'labels', 'priority', 'points', 'assignee']}::text[])`;
   for (const m of s.spaceMembers) await tx`insert into space_members (space_id, user_id, role) values (${m.spaceId}, ${m.userId}, ${m.role})`;
   // leads are space admins, like create_space() does
   for (const sp of s.spaces) if (sp.leadId) await tx`insert into space_members (space_id, user_id, role) values (${sp.id}, ${sp.leadId}, 'admin') on conflict do nothing`;
