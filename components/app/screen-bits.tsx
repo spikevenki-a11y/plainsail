@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { Check, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Search, X } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { cn } from "@/lib/cn";
-import { Avatar, WorkTypeIcon, type WorkTypeKey as WorkTypeIconKey } from "@/components/ui/display";
+import { Avatar, PriorityIcon, Skeleton, StatusLozenge, WorkTypeIcon, type WorkTypeKey as WorkTypeIconKey } from "@/components/ui/display";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Modal, Select } from "@/components/ui/overlays";
@@ -15,7 +15,7 @@ import { completeSprint, getSprintSummary, startSprint, updateSprint } from "@/l
 import { ymd } from "@/lib/format";
 
 const addDays = (isoDay: string, n: number) => { const d = new Date(isoDay + "T00:00:00"); d.setDate(d.getDate() + n); return ymd(d); };
-import type { ItemDetail, Sprint, SprintSummary, User } from "@/lib/data/types";
+import type { ItemDetail, ItemView, Sprint, SprintSummary, User } from "@/lib/data/types";
 
 export function ScreenHeader({ crumbs, title, actions, children }: { crumbs: { href: string; label: string }[]; title: string; actions?: React.ReactNode; children?: React.ReactNode }) {
   return (
@@ -102,8 +102,58 @@ export function matches(f: Filters, me: string, it: { summary: string; key: stri
   return true;
 }
 
+/**
+ * Instant open: when someone clicks an item link on this screen, show what we already know about it
+ * (summary, type, status, assignee, priority) right away, while the full item loads from the server.
+ * Returns the key being opened, or null once the server's answer for it has arrived.
+ */
+export function usePendingItem(base: string, arrivedKey: string | undefined) {
+  const [pending, setPending] = useState<string | null>(null);
+  if (pending && arrivedKey === pending) setPending(null);
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a) return;
+      const u = new URL(a.href, location.href);
+      if (u.origin !== location.origin || u.pathname !== base) return;
+      setPending(u.searchParams.get("item"));
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [base]);
+  // if the navigation never lands (offline, error page), stop showing the preview
+  useEffect(() => {
+    if (!pending) return;
+    const t = setTimeout(() => setPending(null), 8000);
+    return () => clearTimeout(t);
+  }, [pending]);
+  return pending;
+}
+
+/**
+ * The panel's place on a screen. Owns the instant-open state itself, so opening an item
+ * re-renders only the panel, not every card on the board.
+ */
+export function ItemPanelSlot({ detail, notFoundKey, base, lookup }: {
+  detail: ItemDetail | null; notFoundKey?: string; base: string; lookup: (key: string) => ItemView | undefined;
+}) {
+  const arrived = detail?.item.key ?? notFoundKey;
+  const pending = usePendingItem(base, arrived);
+  if (!pending && !arrived) return null;
+  return (
+    <div className={cn("relative w-full shrink-0 md:w-panel-width", pending && !arrived && "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:top-topbar-height")}>
+      <ItemPanel detail={detail} notFoundKey={notFoundKey} closeHref={base} pending={pending} preview={pending ? lookup(pending) : undefined} />
+    </div>
+  );
+}
+
 /** Right-hand work item panel. Non-modal: the screen behind stays usable; Esc closes. */
-export function ItemPanel({ detail, notFoundKey, closeHref }: { detail: ItemDetail | null; notFoundKey?: string; closeHref: string }) {
+export function ItemPanel({ detail, notFoundKey, closeHref, pending, preview }: {
+  detail: ItemDetail | null; notFoundKey?: string; closeHref: string;
+  /** key being opened, and what the screen already knows about it */
+  pending?: string | null; preview?: ItemView;
+}) {
   const router = useRouter();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -116,6 +166,31 @@ export function ItemPanel({ detail, notFoundKey, closeHref }: { detail: ItemDeta
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [closeHref, router]);
+  if (pending && pending !== detail?.item.key) {
+    return (
+      <section aria-label={`${pending} details`} aria-busy="true"
+        className="absolute inset-y-0 right-0 z-(--z-panel) flex w-full flex-col border-l border-border bg-surface-overlay shadow-pop md:w-panel-width">
+        <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border px-3 text-sm text-fg-muted">
+          {preview && <WorkTypeIcon type={preview.type.icon} size={14} />}<span className="font-mono text-xs text-fg">{pending}</span>
+          <Link href={closeHref} scroll={false} aria-label="Close" className="ml-auto inline-flex size-7 items-center justify-center rounded-sm hover:bg-surface-hover hover:text-fg"><X className="size-4" aria-hidden /></Link>
+        </div>
+        <div className="flex flex-col gap-4 p-3">
+          {preview ? (
+            <>
+              <p className="px-2 text-lg font-semibold text-fg">{preview.summary}</p>
+              <div className="flex flex-wrap items-center gap-3 px-2">
+                <StatusLozenge name={preview.status.name} category={preview.status.category} />
+                <PriorityIcon priority={preview.priority} />
+                <span className="flex items-center gap-2 text-sm"><Avatar name={preview.assignee?.displayName} size={20} />{preview.assignee?.displayName ?? "Unassigned"}</span>
+              </div>
+            </>
+          ) : <Skeleton className="mx-2 h-6 w-3/4" />}
+          <Skeleton className="mx-2 h-4 w-1/2" /><Skeleton className="mx-2 h-24" /><Skeleton className="mx-2 h-4 w-2/3" />
+          <span className="sr-only" role="status">Loading {pending}</span>
+        </div>
+      </section>
+    );
+  }
   if (!detail && !notFoundKey) return null;
   return (
     <section

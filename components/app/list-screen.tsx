@@ -4,7 +4,7 @@ import { Table2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { EmptyState } from "@/components/ui/display";
 import { ItemsTable } from "./items-table";
-import { FilterBar, ItemPanel, ScreenHeader, matches, noFilters, type Filters } from "./screen-bits";
+import { FilterBar, ItemPanelSlot, ScreenHeader, matches, noFilters, type Filters } from "./screen-bits";
 import type { ItemDetail, ItemView, SpaceContext } from "@/lib/data/types";
 
 export function ListScreen({ ctx, items, detail, notFoundKey, me }: { ctx: SpaceContext; items: ItemView[]; detail: ItemDetail | null; notFoundKey?: string; me: string }) {
@@ -27,7 +27,7 @@ export function ListScreen({ ctx, items, detail, notFoundKey, me }: { ctx: Space
               </>}
         </div>
       </div>
-      {selectedKey && <div className="relative w-full shrink-0 md:w-panel-width"><ItemPanel detail={detail} notFoundKey={notFoundKey} closeHref={base} /></div>}
+      <ItemPanelSlot detail={detail} notFoundKey={notFoundKey} base={base} lookup={(k) => items.find((i) => i.key === k)} />
     </div>
   );
 }

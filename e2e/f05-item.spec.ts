@@ -100,6 +100,7 @@ test.describe("F05 update an item", () => {
     await signInAs(page, "Priya Raman");
     await page.goto("/browse/WEB-18");
     await page.getByRole("button", { name: "Add a description…" }).click();
+    await expect(page.getByRole("textbox", { name: "Description" })).toBeFocused(); // the editor loads on demand
     await page.keyboard.type("click me");
     await page.keyboard.press("Shift+Home");
     await page.getByRole("button", { name: "Link", exact: true }).click();
@@ -128,6 +129,7 @@ test.describe("F05 update an item", () => {
     await page.goto("/s/WEB/backlog");
     await page.getByRole("link", { name: /Pay button hides/ }).first().click();
     await expect(page.getByRole("region", { name: "WEB-7 details" })).toBeVisible();
+    await expect(page).toHaveURL(/item=WEB-7/); // the panel shows a preview before the address bar updates
     await page.reload();
     await expect(page.getByRole("region", { name: "WEB-7 details" })).toBeVisible();
     await page.goBack();

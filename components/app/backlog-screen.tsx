@@ -13,7 +13,7 @@ import { Avatar, Badge, PriorityIcon, StatusLozenge, WorkTypeIcon, EmptyState } 
 import { Button, IconButton } from "@/components/ui/button";
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger, Tooltip } from "@/components/ui/overlays";
 import { useToast } from "@/components/ui/toast";
-import { ScreenHeader, FilterBar, matches, ItemPanel, StartSprintModal, CompleteSprintModal, EditSprintModal, noFilters, type Filters } from "./screen-bits";
+import { ScreenHeader, FilterBar, matches, ItemPanelSlot, StartSprintModal, CompleteSprintModal, EditSprintModal, noFilters, type Filters } from "./screen-bits";
 import { createSprint, createWorkItem, deleteSprint, rankItems } from "@/lib/client-actions";
 import { daysLeft, shortDate } from "@/lib/format";
 import type { BacklogView, ItemDetail, ItemView, Sprint } from "@/lib/data/types";
@@ -202,11 +202,7 @@ export function BacklogScreen({ view, detail, notFoundKey, me }: { view: Backlog
           </div>
         </div>
       </div>
-      {selectedKey && (
-        <div className="relative w-full shrink-0 md:w-panel-width">
-          <ItemPanel detail={detail} notFoundKey={notFoundKey} closeHref={base} />
-        </div>
-      )}
+      <ItemPanelSlot detail={detail} notFoundKey={notFoundKey} base={base} lookup={(k) => [...byId.values()].find((i) => i.key === k)} />
       {startFor && <StartSprintModal open sprint={startFor} onOpenChange={(o) => !o && setStartFor(null)} itemCount={(lists[startFor.id] ?? []).length} points={Object.values(pts(lists[startFor.id] ?? [])).reduce((a, b) => a + b, 0)} />}
       {completeFor && <CompleteSprintModal open sprint={completeFor} futureSprints={future} onOpenChange={(o) => !o && setCompleteFor(null)} />}
       {editFor && <EditSprintModal open sprint={editFor} onOpenChange={(o) => !o && setEditFor(null)} />}

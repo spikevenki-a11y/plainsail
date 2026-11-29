@@ -13,7 +13,7 @@ import { Avatar, Badge, PriorityIcon, WorkTypeIcon, EmptyState } from "@/compone
 import { Button, IconButton, buttonStyles } from "@/components/ui/button";
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuTrigger, Tooltip } from "@/components/ui/overlays";
 import { useToast } from "@/components/ui/toast";
-import { ScreenHeader, FilterBar, matches, ItemPanel, CompleteSprintModal, noFilters, type Filters } from "./screen-bits";
+import { ScreenHeader, FilterBar, matches, ItemPanelSlot, CompleteSprintModal, noFilters, type Filters } from "./screen-bits";
 import { createWorkItem, moveCard } from "@/lib/client-actions";
 import { daysLeft } from "@/lib/format";
 import type { BoardView, CardField, ItemDetail, ItemView } from "@/lib/data/types";
@@ -153,7 +153,7 @@ function BoardScreenInner({ view, detail, notFoundKey, me }: { view: BoardView; 
           <DragOverlay>{activeId && byId.get(activeId) ? <Card item={byId.get(activeId)!} dragging /> : null}</DragOverlay>
         </DndContext>
       </div>
-      {selectedKey && <div className="relative w-full shrink-0 md:w-panel-width"><ItemPanel detail={detail} notFoundKey={notFoundKey} closeHref={base} /></div>}
+      <ItemPanelSlot detail={detail} notFoundKey={notFoundKey} base={base} lookup={(k) => view.items.find((i) => i.key === k)} />
       {sprint && completeOpen && <CompleteSprintModal open sprint={sprint} futureSprints={view.nextSprints} onOpenChange={setCompleteOpen} />}
     </div>
   );

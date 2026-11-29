@@ -8,7 +8,14 @@ import { cn } from "@/lib/cn";
 import { Button, IconButton } from "@/components/ui/button";
 import { Avatar, PriorityIcon, StatusLozenge, WorkTypeIcon } from "@/components/ui/display";
 import { InlineEdit } from "@/components/ui/inline-edit";
-import { RichTextEditor, RichTextView } from "@/components/ui/rich-text";
+import dynamic from "next/dynamic";
+import { RichTextView } from "@/components/ui/rich-text-view";
+// the editor (Tiptap) is only needed once someone edits, so it loads then, not with the board
+const loadEditor = () => import("@/components/ui/rich-text");
+const RichTextEditor = dynamic(() => loadEditor().then((m) => m.RichTextEditor), {
+  ssr: false,
+  loading: () => <div className="h-40 animate-pulse rounded-sm border-2 border-focus bg-surface" aria-busy="true" aria-label="Loading the editor" />,
+});
 import { isEmptyDoc, textToDoc, type RichNode } from "@/lib/rich-text";
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger, Select, TabsBar } from "@/components/ui/overlays";
 import { Textarea } from "@/components/ui/field";
@@ -53,6 +60,9 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
     labels: ctx.space.fields.labels || item.labels.length > 0,
     dueDate: ctx.space.fields.dueDate || !!item.dueDate,
   };
+  // fetch the editor in the background as soon as an item is open, so typing right after
+  // "Add a description…" never races the download
+  useEffect(() => { const t = setTimeout(() => { void loadEditor(); }, 0); return () => clearTimeout(t); }, []);
   // single-key actions while an item is open: s status, a assignee, p priority, m sprint, i assign to me
   const [openField, setOpenField] = useState<null | "status" | "assignee" | "priority" | "sprint">(null);
   const ctl = (f: NonNullable<typeof openField>) => ({ open: openField === f, onOpenChange: (o: boolean) => setOpenField(o ? f : null) });
