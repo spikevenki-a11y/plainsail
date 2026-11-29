@@ -2,9 +2,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { ChevronRight, Search } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Search } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
 import { cn } from "@/lib/cn";
-import { Avatar } from "@/components/ui/display";
+import { Avatar, WorkTypeIcon, type WorkTypeKey as WorkTypeIconKey } from "@/components/ui/display";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Modal, Select } from "@/components/ui/overlays";
@@ -36,10 +37,14 @@ export function ScreenHeader({ crumbs, title, actions, children }: { crumbs: { h
   );
 }
 
-/** Text filter + people filter + "only mine" — shared by board, backlog and list. */
-export type Filters = { text: string; people: string[]; mine: boolean };
-export function FilterBar({ filters, onChange, people, extra }: { filters: Filters; onChange: (f: Filters) => void; people: User[]; extra?: React.ReactNode }) {
-  const active = filters.text || filters.people.length || filters.mine;
+/** Text, people, work type and "only mine" filters, shared by board, backlog and list. */
+export type Filters = { text: string; people: string[]; mine: boolean; types: string[] };
+export const noFilters: Filters = { text: "", people: [], mine: false, types: [] };
+export function FilterBar({ filters, onChange, people, types = [], extra }: {
+  filters: Filters; onChange: (f: Filters) => void; people: User[]; types?: { id: string; name: string; icon: WorkTypeIconKey }[]; extra?: React.ReactNode;
+}) {
+  const active = filters.text || filters.people.length || filters.mine || filters.types.length;
+  const typeLabel = filters.types.length === 0 ? "Type" : filters.types.length === 1 ? types.find((t) => t.id === filters.types[0])?.name ?? "Type" : `Type: ${filters.types.length}`;
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filters">
       <div className="relative w-full sm:w-56">
@@ -58,15 +63,40 @@ export function FilterBar({ filters, onChange, people, extra }: { filters: Filte
           );
         })}
       </div>
+      {types.length > 1 && (
+        <Menu.Root>
+          <Menu.Trigger asChild>
+            <Button variant="ghost" selected={filters.types.length > 0} aria-label={filters.types.length ? `Filter by type, ${filters.types.length} selected` : "Filter by type"}>
+              {typeLabel} <ChevronDown className="size-4" aria-hidden />
+            </Button>
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content align="start" sideOffset={4} className="z-(--z-dropdown) min-w-48 rounded-md bg-surface-overlay py-1 shadow-pop">
+              {types.map((t) => {
+                const on = filters.types.includes(t.id);
+                return (
+                  <Menu.CheckboxItem key={t.id} checked={on} onSelect={(e) => e.preventDefault()}
+                    onCheckedChange={(c) => onChange({ ...filters, types: c ? [...filters.types, t.id] : filters.types.filter((x) => x !== t.id) })}
+                    className="flex h-8 cursor-default items-center gap-2 px-3 text-base outline-none data-[highlighted]:bg-surface-hover">
+                    <span className="flex size-4 items-center justify-center">{on && <Check className="size-4 text-fg-accent" aria-hidden />}</span>
+                    <WorkTypeIcon type={t.icon} /> {t.name}
+                  </Menu.CheckboxItem>
+                );
+              })}
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
+      )}
       <Button variant="ghost" selected={filters.mine} aria-pressed={filters.mine} onClick={() => onChange({ ...filters, mine: !filters.mine })}>Only my items</Button>
       {extra}
-      {active ? <Button variant="link" onClick={() => onChange({ text: "", people: [], mine: false })}>Clear filters</Button> : null}
+      {active ? <Button variant="link" onClick={() => onChange(noFilters)}>Clear filters</Button> : null}
       <span className="sr-only" aria-live="polite">{active ? "Filters applied" : ""}</span>
     </div>
   );
 }
-export function matches(f: Filters, me: string, it: { summary: string; key: string; assigneeId: string | null; labels: string[] }) {
+export function matches(f: Filters, me: string, it: { summary: string; key: string; assigneeId: string | null; labels: string[]; typeId: string }) {
   if (f.mine && it.assigneeId !== me) return false;
+  if (f.types.length && !f.types.includes(it.typeId)) return false;
   if (f.people.length && !f.people.includes(it.assigneeId ?? "")) return false;
   if (f.text) { const t = f.text.toLowerCase(); if (!`${it.key} ${it.summary} ${it.labels.join(" ")}`.toLowerCase().includes(t)) return false; }
   return true;

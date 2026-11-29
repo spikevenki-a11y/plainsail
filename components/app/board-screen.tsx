@@ -13,7 +13,7 @@ import { Avatar, Badge, PriorityIcon, WorkTypeIcon, EmptyState } from "@/compone
 import { Button, IconButton, buttonStyles } from "@/components/ui/button";
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuTrigger, Tooltip } from "@/components/ui/overlays";
 import { useToast } from "@/components/ui/toast";
-import { ScreenHeader, FilterBar, matches, ItemPanel, CompleteSprintModal, type Filters } from "./screen-bits";
+import { ScreenHeader, FilterBar, matches, ItemPanel, CompleteSprintModal, noFilters, type Filters } from "./screen-bits";
 import { createWorkItem, moveCard } from "@/lib/client-actions";
 import { daysLeft } from "@/lib/format";
 import type { BoardView, ItemDetail, ItemView } from "@/lib/data/types";
@@ -40,9 +40,9 @@ export function BoardScreen({ view, detail, notFoundKey, me }: { view: BoardView
   if (syncedView !== view) { setSyncedView(view); setCols(fromView()); }
   const unmapped = view.items.filter((i) => !colOfStatus.has(i.statusId)).length;
 
-  const [filters, setFilters] = useState<Filters>({ text: "", people: [], mine: false });
+  const [filters, setFilters] = useState<Filters>(noFilters);
   const visible = (id: string) => { const i = byId.get(id); return !!i && matches(filters, me, i); };
-  const filtering = !!(filters.text || filters.people.length || filters.mine);
+  const filtering = !!(filters.text || filters.people.length || filters.mine || filters.types.length);
   const boardPeople = ctx.people.filter((p) => view.items.some((i) => i.assigneeId === p.id));
 
   const sensors = useSensors(
@@ -133,7 +133,7 @@ export function BoardScreen({ view, detail, notFoundKey, me }: { view: BoardView
           )}
         >
           {sprint?.goal && <p className="mt-1 text-fg-muted">Goal: {sprint.goal}</p>}
-          <FilterBar filters={filters} onChange={setFilters} people={boardPeople} />
+          <FilterBar filters={filters} onChange={setFilters} people={boardPeople} types={ctx.types.filter((t) => t.level >= -1 && t.level <= 0)} />
           {unmapped > 0 && <p className="mt-2 text-sm text-fg-warning">{unmapped} {unmapped === 1 ? "item has a status" : "items have statuses"} not shown on any column.</p>}
         </ScreenHeader>
         <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd}

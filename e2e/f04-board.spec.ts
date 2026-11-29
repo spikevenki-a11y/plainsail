@@ -83,6 +83,21 @@ test.describe("F04 work the board", () => {
     await a11y("S06 board 390px");
   });
 
+  test("F04-E6 filter the board by work type", async ({ page }) => {
+    await signInAs(page, "Priya Raman");
+    await page.goto("/s/WEB/board");
+    const all = await page.getByRole("article").count();
+    await page.getByRole("button", { name: "Filter by type" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Bug" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: /Filter by type, 1 selected/ })).toBeVisible();
+    const bugs = page.getByRole("article");
+    await expect.poll(() => bugs.count()).toBeLessThan(all);
+    for (const t of await bugs.getByRole("img", { name: /^(Bug|Story|Task|Sub-task)$/ }).all()) await expect(t).toHaveAttribute("aria-label", "Bug");
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.getByRole("article")).toHaveCount(all);
+  });
+
   test("F04-N1 viewer can't move cards", async ({ page }) => {
     await signInAs(page, "Kenji Mori");
     await page.goto("/s/WEB/board");

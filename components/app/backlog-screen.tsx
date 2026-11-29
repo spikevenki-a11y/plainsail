@@ -13,7 +13,7 @@ import { Avatar, Badge, PriorityIcon, StatusLozenge, WorkTypeIcon, EmptyState } 
 import { Button, IconButton } from "@/components/ui/button";
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger, Tooltip } from "@/components/ui/overlays";
 import { useToast } from "@/components/ui/toast";
-import { ScreenHeader, FilterBar, matches, ItemPanel, StartSprintModal, CompleteSprintModal, EditSprintModal, type Filters } from "./screen-bits";
+import { ScreenHeader, FilterBar, matches, ItemPanel, StartSprintModal, CompleteSprintModal, EditSprintModal, noFilters, type Filters } from "./screen-bits";
 import { createSprint, createWorkItem, deleteSprint, rankItems } from "@/lib/client-actions";
 import { daysLeft, shortDate } from "@/lib/format";
 import type { BacklogView, ItemDetail, ItemView, Sprint } from "@/lib/data/types";
@@ -42,11 +42,11 @@ export function BacklogScreen({ view, detail, notFoundKey, me }: { view: Backlog
   const [syncedView, setSyncedView] = useState(view);
   if (syncedView !== view) { setSyncedView(view); setLists(fromView()); } // fresh server data replaces optimistic state
 
-  const [filters, setFilters] = useState<Filters>({ text: "", people: [], mine: false });
+  const [filters, setFilters] = useState<Filters>(noFilters);
   const [epicFilter, setEpicFilter] = useState<string | null>(null);
   const [showEpics, setShowEpics] = useState(false);
   const visible = (id: string) => { const i = byId.get(id); return !!i && matches(filters, me, i) && (!epicFilter || i.epic?.id === epicFilter); };
-  const filtering = !!(filters.text || filters.people.length || filters.mine || epicFilter);
+  const filtering = !!(filters.text || filters.people.length || filters.mine || filters.types.length || epicFilter);
 
   // ---- drag and drop
   const sensors = useSensors(
@@ -132,7 +132,7 @@ export function BacklogScreen({ view, detail, notFoundKey, me }: { view: Backlog
           crumbs={[{ href: "/spaces", label: "Spaces" }, { href: base, label: ctx.space.name }]} title="Backlog"
           actions={<Button variant="ghost" selected={showEpics} aria-pressed={showEpics} onClick={() => setShowEpics(!showEpics)}><Layers className="size-4" aria-hidden /> Epics</Button>}
         >
-          <FilterBar filters={filters} onChange={setFilters} people={ctx.people} />
+          <FilterBar filters={filters} onChange={setFilters} people={ctx.people} types={ctx.types.filter((t) => t.level === 0)} />
         </ScreenHeader>
         <div className="flex min-h-0 flex-1 gap-4 px-4 pb-6 pt-4 sm:px-6">
           {showEpics && (
