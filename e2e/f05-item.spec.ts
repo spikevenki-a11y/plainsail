@@ -84,6 +84,8 @@ test.describe("F05 update an item", () => {
     await page.getByRole("button", { name: "Bold" }).click();
     await page.keyboard.type("Must not crash");
     await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator(".rich-text").first().getByRole("heading", { name: "Steps to check" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
     await page.reload();
     const view = page.locator(".rich-text").first();
     await expect(view.getByRole("heading", { name: "Steps to check" })).toBeVisible();
@@ -100,7 +102,7 @@ test.describe("F05 update an item", () => {
     await page.getByRole("button", { name: "Add a description…" }).click();
     await page.keyboard.type("click me");
     await page.keyboard.press("Shift+Home");
-    await page.getByRole("button", { name: "Link" }).click();
+    await page.getByRole("button", { name: "Link", exact: true }).click();
     await page.getByLabel("Link address").fill("javascript:alert(document.cookie)");
     await page.getByRole("button", { name: "Apply" }).click();
     await page.getByRole("button", { name: "Save" }).click();

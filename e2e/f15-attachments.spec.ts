@@ -61,11 +61,17 @@ test.describe("F15 attachments and linked items (S10)", () => {
   });
 
   test("F15-N1 viewers can open files but not add or remove them", async ({ page }) => {
-    await signInAs(page, "Kenji");
+    // make Sam a viewer of WEB for this test (other specs change Kenji's membership)
+    const sql = db();
+    const setSam = (role: string) => sql`update space_members set role = ${role} where user_id = (select id from profiles where email = 'sam@acme.test') and space_id = (select id from spaces where key = 'WEB')`;
+    await setSam("viewer");
+    try {
+    await signInAs(page, "Sam Okafor");
     await page.goto("/browse/WEB-3");
     await expect(page.getByRole("region", { name: /Attachments/ }).getByText("No files attached.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Attach" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Link an item" })).toHaveCount(0);
+    } finally { await setSam("member"); }
   });
 
   test("F15-H2 link items, see the inverse link on the other side, remove it", async ({ page, a11y }) => {

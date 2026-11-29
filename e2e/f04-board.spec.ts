@@ -86,6 +86,7 @@ test.describe("F04 work the board", () => {
   test("F04-E6 filter the board by work type", async ({ page }) => {
     await signInAs(page, "Priya Raman");
     await page.goto("/s/WEB/board");
+    await expect(page.getByRole("article").first()).toBeVisible();
     const all = await page.getByRole("article").count();
     await page.getByRole("button", { name: "Filter by type" }).click();
     await page.getByRole("menuitemcheckbox", { name: "Bug" }).click();

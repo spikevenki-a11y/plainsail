@@ -5,10 +5,10 @@ test.describe("F14 reports (S16)", () => {
     await signInAs(page, "Priya Raman");
     await page.goto("/s/WEB/reports");
     await expect(page.getByRole("heading", { name: "WEB Sprint 2", level: 2 })).toBeVisible();
-    await expect(page.getByText("Committed at start")).toBeVisible();
+    await expect(page.getByText("Committed at start").first()).toBeVisible();
     await expect(page.getByRole("img", { name: /WEB Sprint 2 burndown: \d+(\.\d)? points remaining/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: /^Completed/ })).toBeVisible();
-    await expect(page.getByRole("img", { name: /Velocity over 1 finished sprint/ })).toBeVisible();
+    await expect(page.getByRole("group", { name: /Velocity over 1 finished sprint/ })).toBeVisible();
     await a11y("S16 reports");
   });
   test("F14-H2 keyboard reads the burndown day by day", async ({ page }) => {

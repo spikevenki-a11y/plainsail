@@ -140,7 +140,7 @@ export function VelocityChart({ data }: { data: { sprintId: string; name: string
         { label: "Completed", swatch: <rect width="16" height="10" rx="2" fill="var(--c-chart-1)" /> },
       ]} />
       <div className="relative mt-2 overflow-x-auto"><div className="relative min-w-[600px]">
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={summary}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="group" aria-label={summary}>
           {ticks(max).map((t) => (
             <g key={t}>
               <line x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} stroke="var(--c-chart-grid)" strokeWidth="1" />

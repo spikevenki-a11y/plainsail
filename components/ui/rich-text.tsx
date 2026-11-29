@@ -83,7 +83,7 @@ export function RichTextEditor({ initial, label, placeholder, onSave, onCancel, 
     },
   });
   const state = useEditorState({ editor, selector: (s) => (s.editor ? tools.map((t) => t.active(s.editor!)) : []) });
-  function submit() { if (editor) onSave(editor.getJSON() as RichNode); }
+  function submit() { if (editor) onSave(JSON.parse(JSON.stringify(editor.getJSON())) as RichNode) /* plain objects only: server actions can't send Tiptap's attrs objects */; }
   function applyLink() {
     if (!editor) return;
     const v = href.trim();

@@ -55,7 +55,7 @@ test.describe("F13 roles and space settings (S19, S21)", () => {
     await expect(page.getByRole("cell", { name: /Kenji Mori/ })).toHaveCount(0);
   });
   test("F13-N2 an admin can't touch the owner", async ({ page }) => {
-    await signInAs(page, "Ana Silva");
+    await signInAs(page, /^Ana S/); // F10 may have renamed her "Ana S."
     await page.goto("/admin/people");
     await expect(page.getByRole("combobox", { name: "Team role for Priya Raman" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Remove Priya Raman from the team" })).toHaveCount(0);
