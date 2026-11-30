@@ -47,7 +47,15 @@ async function Billing({ searchParams }: Props) {
             </form>
           ) : null}
         {canManage && billingConfigured() && !paid && b.myRole === "owner" && (
-          <form action="/api/billing/checkout" method="post" className="mt-4"><Button type="submit" variant="primary">Upgrade to Team</Button></form>
+          <form action="/api/billing/checkout" method="post" className="mt-4">
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-1 text-sm font-semibold">Team plan: unlimited people</legend>
+              <label className="flex items-center gap-2"><input type="radio" name="interval" value="month" defaultChecked className="accent-accent" /> Monthly, per person</label>
+              {process.env.STRIPE_PRICE_TEAM_YEARLY && <label className="flex items-center gap-2"><input type="radio" name="interval" value="year" className="accent-accent" /> Yearly, per person (2 months free)</label>}
+            </fieldset>
+            <Button type="submit" variant="primary" className="mt-3">Try Team free</Button>
+            <p className="mt-2 text-sm text-fg-muted">Your first {process.env.TRIAL_DAYS ?? 14} days need no card. If you don’t add one, the team goes back to Free; you’re never charged by surprise.</p>
+          </form>
         )}
       </section>
     </div>

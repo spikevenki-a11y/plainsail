@@ -11,7 +11,7 @@ test.describe("F11 billing", () => {
   test("F11-E1 payment provider unreachable → readable error", async ({ page }) => {
     await signInAs(page, "Priya Raman");
     await page.goto("/admin/billing");
-    await page.getByRole("button", { name: "Upgrade to Team" }).click();
+    await page.getByRole("button", { name: "Try Team free" }).click();
     await page.waitForURL(/error=stripe/);
     await expect(page.getByText("We couldn’t reach the payment provider. Try again in a minute.")).toBeVisible();
   });
@@ -19,7 +19,7 @@ test.describe("F11 billing", () => {
     await signInAs(page, "Sam Okafor");
     await page.goto("/admin/billing");
     await expect(page.getByText("Ask the team owner to change the plan.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Upgrade to Team" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Try Team free" })).toHaveCount(0);
   });
   test("F11-N2 forged webhooks are rejected", async ({ request }) => {
     const body = JSON.stringify({ id: "evt_forged", type: "customer.subscription.updated", data: { object: {} } });
