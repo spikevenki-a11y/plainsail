@@ -19,7 +19,10 @@ test.describe("F10 account and auth", () => {
     await page.getByRole("button", { name: "Sign out on every device" }).click();
     await page.waitForURL(/\/login\?signedout=all/);
     await expect(page.getByText("You’re signed out on every device.")).toBeVisible();
+    // signed-out visitors at / get the landing page; app pages still send them to sign in
     await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("keeps up with");
+    await page.goto("/account");
     await page.waitForURL(/\/login/);
   });
   test("F10-H3 a solo user deletes their account", async ({ page }) => {

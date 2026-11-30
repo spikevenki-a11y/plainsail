@@ -75,6 +75,10 @@
   --text-xl--line-height: 1.333;
   --text-display: 2rem;
   --text-display--line-height: 1.25;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 1.286;
+  --text-hero: 2.75rem;
+  --text-hero--line-height: 1.182;
   --spacing: 0.25rem;  /* 4px grid: p-1=4 p-2=8 p-3=12 p-4=16 */
   --radius-xs: var(--radius-xs);
   --radius-sm: var(--radius-sm);
