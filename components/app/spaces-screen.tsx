@@ -32,7 +32,7 @@ export function SpacesScreen({ spaces, orgId, canCreate, openNew }: { spaces: Ro
       </div>
       <div className="mt-4">
         {spaces.length === 0 ? (
-          <EmptyState icon={<FolderPlus />} title="No spaces yet" body="A space holds one team's or one product's work." action={canCreate && <Button variant="primary" onClick={() => setCreating(true)}>Create your first space</Button>} />
+          <EmptyState icon={<FolderPlus />} title="No spaces yet" body="A space is where one team’s work lives. Make one, then add your first item." action={canCreate && <Button variant="primary" onClick={() => setCreating(true)}>Create your first space</Button>} />
         ) : shown.length === 0 ? (
           <EmptyState icon={<Search />} title={`No spaces match “${q}”`} action={<Button variant="link" onClick={() => setQ("")}>Clear search</Button>} />
         ) : (

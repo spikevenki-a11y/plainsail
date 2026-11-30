@@ -4,15 +4,10 @@ import { cn } from "@/lib/cn";
 import { Avatar, Badge } from "@/components/ui/display";
 import { Button, IconButton } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/overlays";
+import { Wordmark } from "@/components/ui/logo";
 
-/** Placeholder mark: a neutral rounded square with the working initial. /replica-brand replaces it. */
 export function LogoMark() {
-  return (
-    <span className="flex items-center gap-2 font-semibold">
-      <span className="flex size-7 items-center justify-center rounded-sm bg-accent text-sm text-on-accent" aria-hidden>A</span>
-      <span>App</span>
-    </span>
-  );
+  return <Wordmark />;
 }
 
 export function Topbar({ unread = 0 }: { unread?: number }) {

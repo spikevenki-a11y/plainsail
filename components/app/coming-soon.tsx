@@ -7,7 +7,7 @@ export function ComingSoon({ id, title, body }: { id: string; title: string; bod
     <div className="flex flex-1 flex-col">
       <h1 className="px-6 pt-5 text-lg font-semibold">{title}</h1>
       <div className="flex flex-1 items-center justify-center">
-        <EmptyState icon={<Hammer />} title="Not built yet" body={body} />
+        <EmptyState icon={<Hammer />} title="Coming soon" body={body} />
       </div>
       <p className="px-6 pb-3 text-right font-mono text-xs text-fg-subtle">{id}</p>
     </div>

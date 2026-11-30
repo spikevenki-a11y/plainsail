@@ -7,7 +7,7 @@ import { AuthCard, Notice } from "@/components/app/auth-card";
 import { Skeleton } from "@/components/ui/display";
 import { DevLogin, SupabaseLogin } from "./forms";
 
-export const metadata = { title: "Sign in · App" };
+export const metadata = { title: "Sign in" };
 type Props = { searchParams: Promise<Record<string, string | undefined>> };
 
 const notices: Record<string, [tone: "ok" | "err" | "info", text: string]> = {
@@ -20,7 +20,7 @@ const notices: Record<string, [tone: "ok" | "err" | "info", text: string]> = {
 };
 
 export default function LoginPage(props: Props) {
-  return <AuthCard title="Sign in to your team" subtitle="Plan sprints, track work, ship together."><Suspense fallback={<Skeleton className="mt-6 h-72 w-full" />}><Content {...props} /></Suspense></AuthCard>;
+  return <AuthCard title="Welcome back" subtitle="Your board is right where you left it."><Suspense fallback={<Skeleton className="mt-6 h-72 w-full" />}><Content {...props} /></Suspense></AuthCard>;
 }
 async function Content({ searchParams }: Props) {
   const sp = await searchParams;

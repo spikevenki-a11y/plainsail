@@ -150,7 +150,7 @@ export function BacklogScreen({ view, detail, notFoundKey, me }: { view: Backlog
           )}
           <div className="min-w-0 flex-1 overflow-y-auto">
             {empty && !canWrite ? (
-              <EmptyState icon={<Inbox />} title="Nothing here yet" body="When the team adds work to this space, it shows up here." />
+              <EmptyState icon={<Inbox />} title="An empty backlog" body="Press C to add the first item, or use Create at the top." />
             ) : (
               <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd}
                 onDragCancel={() => { setActiveId(null); if (origin) setLists(origin); setOrigin(null); }}

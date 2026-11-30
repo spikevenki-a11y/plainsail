@@ -256,7 +256,7 @@ export async function forYou(uid: string) {
   }));
 }
 
-/** Our query language (not JQL): free text plus field:value. Compiled to parameterised SQL. */
+/** Our own query language: free text plus field:value. Compiled to parameterised SQL. */
 export async function search(uid: string, q: string): Promise<T.Result<{ items: T.ItemView[]; terms: string[] }>> {
   const tokens = q.match(/(\w+:"[^"]*"|\w+:\S+|"[^"]*"|\S+)/g) ?? [];
   const known = ["status", "assignee", "type", "space", "label", "priority", "sprint"];

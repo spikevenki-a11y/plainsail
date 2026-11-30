@@ -1,4 +1,4 @@
-export const metadata = { title: "Terms · App" };
+export const metadata = { title: "Terms" };
 export default function Terms() {
   return (
     <>

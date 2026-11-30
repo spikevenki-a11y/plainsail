@@ -13,14 +13,15 @@ import { CreateItemModal, type CreateTarget } from "./create-item-modal";
 import { markNotificationsRead, registerRefresh } from "@/lib/client-actions";
 import { signOut } from "@/lib/auth-actions";
 import type { User } from "@/lib/data/types";
+import { BRAND } from "@/lib/brand";
+import { Wordmark } from "@/components/ui/logo";
 
 export type NotificationRow = { id: string; kind: string; text: string; readAt: string | null; createdAt: string; actor: User | null; itemKey: string | null };
 
 export function LogoMark() {
   return (
-    <Link href="/" className="flex shrink-0 items-center gap-2 rounded-sm font-semibold">
-      <span className="flex size-7 items-center justify-center rounded-sm bg-accent text-sm text-on-accent" aria-hidden>A</span>
-      <span className="max-sm:sr-only">App</span>
+    <Link href="/" className="rounded-sm" aria-label={`${BRAND.name} home`}>
+      <Wordmark hideNameOnSmall />
     </Link>
   );
 }

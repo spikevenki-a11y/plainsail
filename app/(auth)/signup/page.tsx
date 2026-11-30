@@ -4,9 +4,9 @@ import { authMode } from "@/lib/config";
 import { AuthCard } from "@/components/app/auth-card";
 import { SignupForm } from "./form";
 
-export const metadata = { title: "Create your account · App" };
+export const metadata = { title: "Create your account" };
 export default function Page() {
-  return <AuthCard title="Create your account" subtitle="It takes a minute. You’ll set up your team next."><Suspense><Gate /></Suspense></AuthCard>;
+  return <AuthCard title="Start with Plainsail" subtitle="One minute to sign up. Then you name your team, and you’re in."><Suspense><Gate /></Suspense></AuthCard>;
 }
 async function Gate() {
   if (authMode() !== "supabase") redirect("/login");

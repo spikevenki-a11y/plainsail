@@ -5,7 +5,7 @@ import { authMode } from "@/lib/config";
 import { PageSkeleton } from "@/components/app/skeletons";
 import { AccountForms } from "./forms";
 
-export const metadata = { title: "Account · App" };
+export const metadata = { title: "Account" };
 export default function Page() {
   return <main id="main" className="min-h-0 flex-1 overflow-y-auto"><Suspense fallback={<PageSkeleton />}><Account /></Suspense></main>;
 }

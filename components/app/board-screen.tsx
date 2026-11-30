@@ -114,7 +114,7 @@ function BoardScreenInner({ view, detail, notFoundKey, me }: { view: BoardView; 
       <div className="flex min-h-0 flex-1 flex-col">
         <ScreenHeader crumbs={[{ href: "/spaces", label: "Spaces" }, { href: base, label: ctx.space.name }]} title="Active sprint" />
         <div className="flex flex-1 items-center justify-center">
-          <EmptyState icon={<Rocket />} title="No sprint is running" body="Plan a sprint in the backlog and start it. Its items will show up here as a board."
+          <EmptyState icon={<Rocket />} title="No sprint is running" body="Start a sprint from the backlog and its items line up here, ready to move."
             action={<Link href={`/s/${ctx.space.key}/backlog`} className={buttonStyles({ variant: "primary" })}>Go to the backlog</Link>} />
         </div>
       </div>

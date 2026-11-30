@@ -8,7 +8,7 @@ let refresher: (() => void) | null = null;
 export function registerRefresh(fn: () => void) { refresher = fn; }
 
 type AnyFn = (...args: never[]) => Promise<unknown>;
-export const OFFLINE_MESSAGE = "Couldn’t reach the server, so this wasn’t saved. Check your connection and try again.";
+export const OFFLINE_MESSAGE = "We couldn’t reach Plainsail, so this wasn’t saved. Check your connection and try again.";
 /** Never throws: a dropped connection becomes { ok: false } so screens roll back and say so. */
 async function safe<R>(p: Promise<R>): Promise<R> {
   try { return await p; }

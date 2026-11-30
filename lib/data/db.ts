@@ -44,7 +44,7 @@ export async function asService<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
 }
 
 /** Postgres error → sentence a person can act on. Unknown errors are logged without user data. */
-export function friendly(e: unknown, fallback = "Something went wrong. Try again."): string {
+export function friendly(e: unknown, fallback = "That didn’t go through. Try once more."): string {
   const err = e as { code?: string; message?: string; constraint_name?: string; constraint?: string };
   const msg = err?.message ?? "";
   const constraint = err?.constraint_name ?? err?.constraint ?? "";

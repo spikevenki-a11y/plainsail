@@ -22,7 +22,7 @@ async function run<R extends Result<unknown>>(fn: (u: string) => Promise<R>): Pr
   try {
     return await fn(await uid());
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Something went wrong. Try again." };
+    return { ok: false, error: e instanceof Error ? e.message : "That didn’t go through. Try once more." };
   }
 }
 

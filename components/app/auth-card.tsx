@@ -1,9 +1,12 @@
+import { BRAND } from "@/lib/brand";
+import { Mark } from "@/components/ui/logo";
+
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
     <main id="main" className="flex min-h-dvh items-start justify-center bg-surface px-4 py-12 sm:items-center">
       <div className="w-full max-w-[420px]">
         <div className="mb-6 flex items-center justify-center gap-2 text-lg font-semibold">
-          <span className="flex size-8 items-center justify-center rounded-sm bg-accent text-on-accent" aria-hidden>A</span> App
+          <Mark size={32} />{BRAND.name}
         </div>
         <div className="rounded-md bg-bg p-6 shadow-card sm:p-8">
           <h1 className="text-center text-lg font-semibold">{title}</h1>

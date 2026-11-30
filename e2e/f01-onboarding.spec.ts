@@ -93,6 +93,6 @@ test.describe("F01 new team gets started", () => {
   test("F01-N2 signed-out visitor is sent to sign in", async ({ page }) => {
     await page.goto("/s/WEB/board");
     await page.waitForURL(/\/login/);
-    await expect(page.getByRole("heading", { name: "Sign in to your team" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
   });
 });

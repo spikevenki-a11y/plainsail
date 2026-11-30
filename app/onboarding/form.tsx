@@ -33,9 +33,8 @@ export function OnboardingForm({ firstName }: { firstName: string }) {
         start(async () => { const r = await onboard({ orgName, spaceName, key, kind, invites }); if (r && !r.ok) setError(r.error); });
       }}
     >
-      <p className="text-sm text-fg-muted">Step 1 of 1</p>
-      <h1 className="mt-1 text-xl font-semibold">Welcome, {firstName}. Let’s set up your team.</h1>
-      <p className="mt-1 text-fg-muted">You can change all of this later in settings.</p>
+      <h1 className="mt-1 text-xl font-semibold">Hi {firstName}. Two quick choices and you’re in.</h1>
+      <p className="mt-1 text-fg-muted">Nothing here is final. You can change it later in settings.</p>
 
       <div className="mt-6 flex flex-col gap-5">
         <Field label="Team name" required help="Usually your company or group name.">{(p) => (

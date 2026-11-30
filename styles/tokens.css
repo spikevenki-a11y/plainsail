@@ -4,7 +4,7 @@
   --c-surface: #f6f7f8;
   --c-surface-sunken: #eef0f2;
   --c-surface-hover: #e8eaed;
-  --c-surface-selected: #e3f2f0;
+  --c-surface-selected: #e4f1ee;
   --c-surface-overlay: #ffffff;
   --c-border: #dde1e5;
   --c-border-strong: #c4cad1;
@@ -13,12 +13,12 @@
   --c-text-muted: #545c66;
   --c-text-subtle: #646c78;
   --c-text-disabled: #9aa1ab;
-  --c-accent: #0b6e66;
-  --c-accent-hover: #09594f;
-  --c-accent-subtle: #e3f2f0;
-  --c-text-accent: #0a645c;
+  --c-accent: #0f6a5a;
+  --c-accent-hover: #0b5446;
+  --c-accent-subtle: #e4f1ee;
+  --c-text-accent: #0d5f51;
   --c-on-accent: #ffffff;
-  --c-focus: #0b6e66;
+  --c-focus: #0f6a5a;
   --c-danger: #b42318;
   --c-danger-hover: #912018;
   --c-danger-subtle: #fdecea;
@@ -54,6 +54,8 @@
   --c-chart-3: #b25e09;
   --c-chart-4: #2a6fcf;
   --c-chart-grid: #dde1e5;
+  --c-brand-sail: #e4572e;
+  --c-brand-ink: #12352f;
   --c-transparent: transparent;
   --font-sans: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;

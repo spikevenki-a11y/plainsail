@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/session";
 import { OnboardingForm } from "./form";
 import { Skeleton } from "@/components/ui/display";
 
-export const metadata = { title: "Set up your team · App" };
+export const metadata = { title: "Set up your team" };
 
 export default function OnboardingPage() {
   return (

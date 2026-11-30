@@ -55,6 +55,8 @@
   --color-chart-3: var(--c-chart-3);
   --color-chart-4: var(--c-chart-4);
   --color-chart-grid: var(--c-chart-grid);
+  --color-brand-sail: var(--c-brand-sail);
+  --color-brand-ink: var(--c-brand-ink);
   --color-transparent: transparent;
   --color-current: currentColor;
   --font-sans: var(--font-sans);

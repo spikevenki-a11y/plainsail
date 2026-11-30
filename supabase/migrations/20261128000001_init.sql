@@ -1,4 +1,4 @@
--- 0001_init.sql : core schema for the Jira-style clone
+-- 0001_init.sql : core schema for the tracker (work items, sprints, boards, people).
 -- Target: Postgres 15+ on Supabase (uses auth.users, auth.uid(), RLS).
 -- Conventions: uuid ids, timestamptz in UTC, every row reachable from an org_id
 -- for tenancy, RLS on every table, on-delete rules chosen explicitly.

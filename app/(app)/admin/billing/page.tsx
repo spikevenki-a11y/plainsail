@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/app/auth-card";
 import { PageSkeleton } from "@/components/app/skeletons";
 
-export const metadata = { title: "Plan and billing · App" };
+export const metadata = { title: "Plan and billing" };
 type Props = { searchParams: Promise<Record<string, string | undefined>> };
 const messages: Record<string, [tone: "ok" | "err" | "info", text: string]> = {
   "checkout=success": ["ok", "Thanks! Your plan updates as soon as Stripe confirms the payment, usually within seconds."],

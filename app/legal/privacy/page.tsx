@@ -1,4 +1,4 @@
-export const metadata = { title: "Privacy policy · App" };
+export const metadata = { title: "Privacy policy" };
 export default function Privacy() {
   return (
     <>
