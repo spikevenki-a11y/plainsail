@@ -83,4 +83,32 @@ test.describe("F17 simple by default: fields, cards, defaults (S19)", () => {
     await page.getByRole("region", { name: "Defaults for new items" }).getByText("Task", { exact: true }).click();
     await expect(page.getByRole("button", { name: "Save defaults" })).toHaveCount(0);
   });
+
+  test("F17-E1 (BUG-018) switching type keeps what the person already picked", async ({ page }) => {
+    await db()`update work_types set defaults = '{"priority":2}' where name = 'Bug' and space_id = (select id from spaces where key = 'WEB')`;
+    await signInAs(page, "Priya Raman");
+    await page.goto("/s/WEB/backlog");
+    await page.waitForLoadState("networkidle");
+    await page.locator("body").press("c");
+    const dlg = page.getByRole("dialog", { name: "Create work item" });
+    await dlg.getByRole("combobox", { name: "Priority" }).click();
+    await page.getByRole("option", { name: "Lowest" }).click();
+    await dlg.getByRole("combobox", { name: "Work type" }).click();
+    await page.getByRole("option", { name: "Bug" }).click();
+    await expect(dlg.getByRole("combobox", { name: "Priority" })).toHaveText(/Lowest/);
+    await page.keyboard.press("Escape");
+    await db()`update work_types set defaults = '{}' where name = 'Bug'`;
+  });
+
+  test("F17-E2 (BUG-021) List hides the Points column when points are off and nothing has points", async ({ page }) => {
+    await db()`update spaces set fields = '{"points": false, "labels": false, "dueDate": false}' where key = 'MOB'`;
+    await db()`update work_items set points = null where space_id = (select id from spaces where key = 'MOB')`;
+    await signInAs(page, "Priya Raman");
+    await page.goto("/s/MOB/list");
+    await expect(page.getByRole("columnheader", { name: "Summary" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Points" })).toHaveCount(0);
+    await page.goto("/s/WEB/list");
+    await expect(page.getByRole("columnheader", { name: "Points" })).toBeVisible();
+    await db()`update spaces set fields = '{"points": true, "labels": true, "dueDate": true}' where key = 'MOB'`;
+  });
 });

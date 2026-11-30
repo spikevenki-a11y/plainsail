@@ -311,5 +311,28 @@ console.log("space fields and type defaults (fixes.md #2, #4, #5)");
   });
 }
 
+console.log("replica-test round 4 (2026-11-30)");
+{
+  const web = await data.getSpaceContext(priya, "WEB"); assert.ok(typeof web !== "string");
+  const task = web.types.find((x) => x.name === "Task")!;
+  await t("BUG-019 defaults stored in a bad shape don't break creating items", async () => {
+    for (const junk of [{ priority: 99 }, { labels: "oops" }, { points: "lots" }, { assignee: "not-a-uuid" }, { description: 12345 }, { labels: ["a", 5] }]) {
+      await asUser(priya, (tx) => tx`update work_types set defaults = ${tx.json(junk as never)} where id = ${task.id}`);
+      const c = await data.createWorkItem(sam, { spaceId: web.space.id, typeId: task.id, summary: "after " + JSON.stringify(junk) });
+      assert.ok(c.ok, `${JSON.stringify(junk)}: ${c.ok ? "" : c.error}`);
+      assert.equal(c.data.priority, 3); assert.equal(c.data.points, null); assert.deepEqual(c.data.labels, []);
+    }
+    await asUser(priya, (tx) => tx`update work_types set defaults = '{}' where id = ${task.id}`);
+  });
+  await t("BUG-020 defaults don't fill fields the space has switched off", async () => {
+    assert.ok((await data.setTypeDefaults(priya, task.id, { labels: ["hidden"], points: 3, priority: 2 })).ok);
+    assert.ok((await data.updateSpaceFields(priya, web.space.id, { fields: { labels: false, points: false } })).ok);
+    const c = await data.createWorkItem(sam, { spaceId: web.space.id, typeId: task.id, summary: "fields off" }); assert.ok(c.ok);
+    assert.deepEqual(c.data.labels, []); assert.equal(c.data.points, null); assert.equal(c.data.priority, 2);
+    await data.updateSpaceFields(priya, web.space.id, { fields: { labels: true, points: true } });
+    await data.setTypeDefaults(priya, task.id, {});
+  });
+}
+
 console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);
 await sql().end();

@@ -13,7 +13,12 @@ const getters: Record<Key, (i: ItemView) => string | number> = {
 };
 
 /** Sortable items table for the list view and search results. A row links to `${hrefPrefix}${key}`. */
-export function ItemsTable({ items, hrefPrefix, selectedKey, label, showSpace }: { items: ItemView[]; hrefPrefix: string; selectedKey?: string; label: string; showSpace?: boolean }) {
+export function ItemsTable({ items, hrefPrefix, selectedKey, label, showSpace, pointsField = true }: {
+  items: ItemView[]; hrefPrefix: string; selectedKey?: string; label: string; showSpace?: boolean;
+  /** false when the space has story points switched off; the column still shows if an item has points */
+  pointsField?: boolean;
+}) {
+  const showPoints = pointsField || items.some((i) => i.points != null);
   const [sort, setSort] = useState<{ by: Key; dir: "asc" | "desc" }>({ by: "updated", dir: "desc" });
   const sorted = [...items].sort((a, b) => { const x = getters[sort.by](a), y = getters[sort.by](b); const c = x < y ? -1 : x > y ? 1 : 0; return sort.dir === "asc" ? c : -c; });
   const th = (by: Key, text: string, cls?: string) => (
@@ -23,7 +28,7 @@ export function ItemsTable({ items, hrefPrefix, selectedKey, label, showSpace }:
     <Table label={label}>
       <thead><tr>
         <Th className="w-10"><span className="sr-only">Type</span></Th>{th("key", "Key", "w-24")}{th("summary", "Summary")}{th("status", "Status", "max-sm:hidden")}
-        {th("assignee", "Assignee", "max-md:hidden")}{th("priority", "Priority", "max-lg:hidden")}{th("points", "Points", "max-lg:hidden text-right")}{th("updated", "Updated", "max-md:hidden")}
+        {th("assignee", "Assignee", "max-md:hidden")}{th("priority", "Priority", "max-lg:hidden")}{showPoints && th("points", "Points", "max-lg:hidden text-right")}{th("updated", "Updated", "max-md:hidden")}
       </tr></thead>
       <tbody>
         {sorted.map((i) => (
@@ -34,7 +39,7 @@ export function ItemsTable({ items, hrefPrefix, selectedKey, label, showSpace }:
             <Td className="max-sm:hidden"><StatusLozenge name={i.status.name} category={i.status.category} /></Td>
             <Td className="max-md:hidden"><span className="flex items-center gap-2 whitespace-nowrap"><Avatar name={i.assignee?.displayName} size={24} />{i.assignee?.displayName ?? <span className="text-fg-subtle">Unassigned</span>}</span></Td>
             <Td className="max-lg:hidden"><PriorityIcon priority={i.priority} /></Td>
-            <Td className="max-lg:hidden text-right">{i.points ?? "–"}</Td>
+            {showPoints && <Td className="max-lg:hidden text-right">{i.points ?? "–"}</Td>}
             <Td className="max-md:hidden whitespace-nowrap text-sm text-fg-muted"><RelTime iso={i.updatedAt} /></Td>
           </Tr>
         ))}

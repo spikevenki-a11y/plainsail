@@ -241,4 +241,22 @@ test.describe("F05 update an item", () => {
     await expect(page.locator("img[src='x']")).toHaveCount(0);
     await page.evaluate(() => localStorage.removeItem("editor-mode"));
   });
+
+  test("F05-E11 (BUG-017) markdown the editor can't keep is flagged, not silently dropped", async ({ page }) => {
+    await signInAs(page, "Priya Raman");
+    await page.goto("/browse/WEB-19");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Add a description…" }).click();
+    await page.getByRole("button", { name: "Markdown" }).click();
+    await page.getByRole("textbox", { name: "Description (markdown)" }).fill("Sizes below.\n\n| name | size |\n|---|---|\n| alpha | 2 |");
+    await page.getByRole("button", { name: "Save" }).click();
+    const warn = page.getByRole("alert").filter({ hasText: /can.t be kept/ });
+    await expect(warn).toContainText("alpha");
+    await expect(page.getByRole("textbox", { name: "Description (markdown)" })).toBeVisible(); // still editing, nothing saved
+    await warn.getByRole("button", { name: "Keep editing" }).click();
+    await page.getByRole("textbox", { name: "Description (markdown)" }).fill("Sizes below.\n\n- alpha: 2");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator(".rich-text").first().getByText("alpha: 2")).toBeVisible();
+    await page.evaluate(() => localStorage.removeItem("editor-mode"));
+  });
 });

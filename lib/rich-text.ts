@@ -85,3 +85,25 @@ export function textToDoc(text: string): RichNode {
   };
 }
 export const isEmptyDoc = (d: RichNode | null | undefined) => !docToText(d).trim();
+
+/**
+ * Words in markdown source that wouldn't survive conversion to a document (tables, raw HTML,
+ * anything the schema has no place for). Markdown syntax itself (link URLs, list numbers, code
+ * fence languages, task boxes, tags around kept text) isn't counted. Returns the lost words.
+ */
+export function wordsLost(markdown: string, doc: RichNode | null | undefined): string[] {
+  const src = markdown
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")          // [text](url), ![alt](url) → text / alt
+    .replace(/<(https?:|mailto:)[^>]*>/gi, "")          // <https://autolinks>
+    .replace(/^\s*(```|~~~)[^\n]*$/gm, "")              // fences and their language
+    .replace(/^\s*(\d+[.)]|[-*+])\s+(\[[ xX]\]\s+)?/gm, "") // list markers, task boxes
+    .replace(/<\/?(u|s|del|ins|em|strong|b|i|code|br|p)\b[^>]*>/gi, ""); // tags around text the doc keeps
+  const count = (s: string) => {
+    const m = new Map<string, number>();
+    for (const w of s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) m.set(w, (m.get(w) ?? 0) + 1);
+    return m;
+  };
+  const have = count(docToText(doc)), lost: string[] = [];
+  for (const [w, n] of count(src)) for (let i = have.get(w) ?? 0; i < n; i++) lost.push(w);
+  return lost;
+}

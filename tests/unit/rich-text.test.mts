@@ -1,6 +1,6 @@
 // Run: npx tsx tests/unit/rich-text.test.mts
 import assert from "node:assert/strict";
-import { parseDoc, docToText, textToDoc, isEmptyDoc } from "../../lib/rich-text.ts";
+import { wordsLost, parseDoc, docToText, textToDoc, isEmptyDoc, type RichNode } from "../../lib/rich-text.ts";
 let passed = 0;
 const t = (name: string, fn: () => void) => { try { fn(); passed++; console.log("  ✓", name); } catch (e) { console.log("  ✗", name, "\n    ", (e as Error).message); process.exitCode = 1; } };
 const doc = (...content: object[]) => ({ type: "doc", content });
@@ -38,5 +38,24 @@ t("plain text round trip for old descriptions", () => {
   const d = textToDoc("First line\nsecond line\n\nNew paragraph");
   assert.equal(docToText(d), "First line\nsecond line\nNew paragraph");
   assert.ok(isEmptyDoc(textToDoc("   ")));
+});
+
+t("BUG-017 wordsLost: plain markdown loses nothing", () => {
+  const md = "## Plan\n\n1. measure *first*\n2. then [fix](https://x.test/a)\n\n- [x] done\n\n```ts\nconst x = 1\n```\n\nplain <u>under</u> and ~~struck~~";
+  const doc = { type: "doc", content: [
+    { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Plan" }] },
+    { type: "orderedList", content: [
+      { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "measure " }, { type: "text", text: "first", marks: [{ type: "italic" }] }] }] },
+      { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "then " }, { type: "text", text: "fix", marks: [{ type: "link", attrs: { href: "https://x.test/a" } }] }] }] }] },
+    { type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "done" }] }] }] },
+    { type: "codeBlock", attrs: { language: "ts" }, content: [{ type: "text", text: "const x = 1" }] },
+    { type: "paragraph", content: [{ type: "text", text: "plain " }, { type: "text", text: "under", marks: [{ type: "underline" }] }, { type: "text", text: " and " }, { type: "text", text: "struck", marks: [{ type: "strike" }] }] },
+  ] } as RichNode;
+  assert.deepEqual(wordsLost(md, doc), []);
+});
+t("BUG-017 wordsLost: a table and raw HTML are reported", () => {
+  const md = "Intro\n\n| name | size |\n|---|---|\n| alpha | 2 |\n\n<script>alert(1)</script>";
+  const doc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Intro" }] }] } as RichNode;
+  assert.deepEqual(wordsLost(md, doc).sort(), ["1", "2", "alert", "alpha", "name", "script", "script", "size"].sort());
 });
 console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);

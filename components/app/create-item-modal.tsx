@@ -35,6 +35,9 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
   const [assignee, setAssignee] = useState(NONE);
   const [priority, setPriority] = useState("3");
   const [points, setPoints] = useState("");
+  // BUG-018: fields the person has set themselves aren't overwritten by a type's defaults
+  const [touched, setTouched] = useState<{ assignee?: boolean; priority?: boolean; points?: boolean }>({});
+  const pick = <V,>(f: "assignee" | "priority" | "points", set: (v: V) => void) => (v: V) => { setTouched((x) => ({ ...x, [f]: true })); set(v); };
   const [epic, setEpic] = useState(NONE);
   const [sprint, setSprint] = useState(NONE);
   const [another, setAnother] = useState(false);
@@ -47,10 +50,12 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
+    if (open) setTouched({});
     const m = pathname.match(/^\/s\/([^/]+)/);
     if (open && m && targets.some((x) => x.key === m[1].toUpperCase())) chooseSpace(m[1].toUpperCase());
   }
-  function chooseSpace(k: string) { setSpaceKey(k); setTypeId(""); setEpic(NONE); setSprint(NONE); }
+  // another space has other people, so an assignee picked for the old one doesn't carry over
+  function chooseSpace(k: string) { setSpaceKey(k); setTypeId(""); setEpic(NONE); setSprint(NONE); setTouched((x) => ({ ...x, assignee: false })); }
   const effectiveType = creatable.some((x) => x.id === typeId) ? typeId : creatable.find((x) => x.name === "Task")?.id ?? creatable[0]?.id ?? "";
   // start each type from its defaults (set in Space settings); the person can still change anything
   const [prefilled, setPrefilled] = useState("");
@@ -59,9 +64,9 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
     setPrefilled(prefillKey);
     const d = creatable.find((x) => x.id === effectiveType)?.defaults ?? {};
     const who = d.assignee === "creator" ? t.me : d.assignee ?? null;
-    setAssignee(who && t.people.some((u) => u.id === who) ? who : NONE);
-    setPriority(String(d.priority ?? 3));
-    setPoints(d.points != null ? String(d.points) : "");
+    if (!touched.assignee) setAssignee(who && t.people.some((u) => u.id === who) ? who : NONE);
+    if (!touched.priority) setPriority(String(d.priority ?? 3));
+    if (!touched.points) setPoints(d.points != null && t.fields.points ? String(d.points) : "");
     // a template replaces the description only if the person hasn't written their own
     if (!description.trim() || description === template) setDescription(d.description ?? "");
     setTemplate(d.description ?? "");
@@ -86,12 +91,12 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
     start(async () => {
       const r = await createWorkItem({
         spaceId: t.spaceId, typeId: effectiveType, summary, description, assigneeId: assignee === NONE ? null : assignee, priority: Number(priority),
-        points: t.fields.points ? ptsNum : undefined, labels: (creatable.find((x) => x.id === effectiveType)?.defaults.labels) ?? undefined, parentId: level === 0 && epic !== NONE ? epic : null, sprintId: sprint === NONE ? null : sprint, position: "top",
+        points: t.fields.points ? ptsNum : undefined, parentId: level === 0 && epic !== NONE ? epic : null, sprintId: sprint === NONE ? null : sprint, position: "top",
       });
       if (!r.ok) { setError(r.error); return; }
       const key = (r.data as { key: string }).key;
       toast({ tone: "success", title: `${key} created`, action: { label: "View item", onClick: () => router.push(`/browse/${key}`) } });
-      setSummary(""); setPrefilled(""); setDescription("");
+      setSummary(""); setPrefilled(""); setDescription(""); setTouched({});
       if (another) summaryRef.current?.focus(); else onOpenChange(false);
     });
   }
@@ -126,12 +131,12 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
         )}</Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Assignee">{(p) => (
-            <Select id={p.id} label="Assignee" value={assignee} onValueChange={setAssignee} options={[{ value: NONE, label: "Unassigned" }, ...t.people.map((u) => ({ value: u.id, label: u.displayName }))]} />
+            <Select id={p.id} label="Assignee" value={assignee} onValueChange={pick("assignee", setAssignee)} options={[{ value: NONE, label: "Unassigned" }, ...t.people.map((u) => ({ value: u.id, label: u.displayName }))]} />
           )}</Field>
           <Field label="Priority">{(p) => (
-            <Select id={p.id} label="Priority" value={priority} onValueChange={setPriority} options={priorityNames.map((n, i) => ({ value: String(i + 1), label: n, icon: <PriorityIcon priority={(i + 1) as 1} /> }))} />
+            <Select id={p.id} label="Priority" value={priority} onValueChange={pick("priority", setPriority)} options={priorityNames.map((n, i) => ({ value: String(i + 1), label: n, icon: <PriorityIcon priority={(i + 1) as 1} /> }))} />
           )}</Field>
-          {t.fields.points && <Field label="Story points" error={ptsErr}>{(p) => <Input {...p} inputMode="decimal" value={points} onChange={(e) => setPoints(e.target.value)} placeholder="e.g. 3" />}</Field>}
+          {t.fields.points && <Field label="Story points" error={ptsErr}>{(p) => <Input {...p} inputMode="decimal" value={points} onChange={(e) => pick("points", setPoints)(e.target.value)} placeholder="e.g. 3" />}</Field>}
           {level === 0 && (
             <Field label="Epic">{(p) => (
               <Select id={p.id} label="Epic" value={epic} onValueChange={setEpic} options={[{ value: NONE, label: "None" }, ...t.epics.map((x) => ({ value: x.id, label: `${x.key} ${x.summary}` }))]} />

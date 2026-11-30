@@ -23,7 +23,7 @@ export function ListScreen({ ctx, items, detail, notFoundKey, me }: { ctx: Space
             : shown.length === 0 ? <EmptyState icon={<Table2 />} title="No items match the filters" />
             : <>
                 <p className="mb-2 text-sm text-fg-muted" aria-live="polite">{shown.length} of {items.length} items</p>
-                <ItemsTable items={shown} label={`${ctx.space.name} items`} selectedKey={selectedKey} hrefPrefix={`${base}?item=`} />
+                <ItemsTable items={shown} pointsField={ctx.space.fields.points} label={`${ctx.space.name} items`} selectedKey={selectedKey} hrefPrefix={`${base}?item=`} />
               </>}
         </div>
       </div>

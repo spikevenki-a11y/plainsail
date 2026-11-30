@@ -7,7 +7,7 @@ import { Markdown } from "@tiptap/markdown";
 import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, Quote, SquareCode, Link2, Undo2, FileCode2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
-import type { RichNode } from "@/lib/rich-text";
+import { wordsLost, type RichNode } from "@/lib/rich-text";
 
 /* ---------------- read-only renderer: JSON → React elements (no innerHTML) ---------------- */
 export { RichTextView } from "./rich-text-view";
@@ -58,16 +58,32 @@ export function RichTextEditor({ initial, label, placeholder, onSave, onCancel, 
   const [mode, setMode] = useState<"rich" | "markdown">(() => { try { return localStorage.getItem(MODE_KEY) === "markdown" ? "markdown" : "rich"; } catch { return "rich"; } });
   const [source, setSource] = useState<string | null>(null);
   const shownSource = mode === "markdown" ? source ?? editor?.getMarkdown() ?? "" : "";
-  function switchMode(next: "rich" | "markdown") {
+  // BUG-017: markdown the document can't hold (tables, raw HTML…) is named before anything is dropped
+  const [loss, setLoss] = useState<{ words: string[]; then: "save" | "rich" } | null>(null);
+  function lostWords() {
+    if (!editor?.markdown) return [];
+    return wordsLost(shownSource, editor.markdown.parse(shownSource) as RichNode);
+  }
+  function switchMode(next: "rich" | "markdown", force = false) {
     if (!editor || next === mode) return;
     if (next === "markdown") setSource(editor.getMarkdown());
-    else { editor.commands.setContent(shownSource, { contentType: "markdown" }); setSource(null); }
+    else {
+      const lost = force ? [] : lostWords();
+      if (lost.length) { setLoss({ words: lost, then: "rich" }); return; }
+      editor.commands.setContent(shownSource, { contentType: "markdown" }); setSource(null);
+    }
+    setLoss(null);
     setMode(next);
     try { localStorage.setItem(MODE_KEY, next); } catch { /* private mode: fine */ }
   }
-  function submit() {
+  function submit(force = false) {
     if (!editor) return;
-    if (mode === "markdown") editor.commands.setContent(shownSource, { contentType: "markdown" });
+    if (mode === "markdown") {
+      const lost = force ? [] : lostWords();
+      if (lost.length) { setLoss({ words: lost, then: "save" }); return; }
+      editor.commands.setContent(shownSource, { contentType: "markdown" });
+    }
+    setLoss(null);
     onSave(JSON.parse(JSON.stringify(editor.getJSON())) as RichNode) /* plain objects only: server actions can't send Tiptap's attrs objects */;
   }
   function applyLink() {
@@ -108,6 +124,18 @@ export function RichTextEditor({ initial, label, placeholder, onSave, onCancel, 
         </div>
       )}
       <div hidden={mode === "markdown"}><EditorContent editor={editor} /></div>
+      {loss && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-border bg-warning-subtle px-3 py-2 text-sm text-fg">
+          <p className="min-w-0 flex-1">
+            Some of this can’t be kept: tables, images and HTML have no place in a description yet.
+            {" "}These words would be dropped: <strong>{[...new Set(loss.words)].slice(0, 8).join(", ")}{new Set(loss.words).size > 8 ? "…" : ""}</strong>
+          </p>
+          <Button size="sm" variant="ghost" onClick={() => setLoss(null)}>Keep editing</Button>
+          <Button size="sm" variant="secondary" onClick={() => (loss.then === "save" ? submit(true) : switchMode("rich", true))}>
+            {loss.then === "save" ? "Save without them" : "Switch anyway"}
+          </Button>
+        </div>
+      )}
       {mode === "markdown" && (
         <textarea aria-label={`${label} (markdown)`} autoFocus value={shownSource} onChange={(e) => setSource(e.target.value)} spellCheck
           onKeyDown={(e) => {
@@ -118,7 +146,7 @@ export function RichTextEditor({ initial, label, placeholder, onSave, onCancel, 
       )}
       {error && <p role="alert" className="px-3 pb-2 text-sm text-fg-danger">{error}</p>}
       <div className="flex items-center gap-2 border-t border-border p-2">
-        <Button size="sm" variant="primary" loading={saving} onClick={submit}>Save</Button>
+        <Button size="sm" variant="primary" loading={saving} onClick={() => submit()}>Save</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
         <span className="ml-auto text-xs text-fg-subtle max-sm:hidden">{mode === "markdown" ? "Ctrl+Enter to save · Esc to cancel · Headings, lists, quotes, code and links" : "Ctrl+Enter to save · Esc to cancel · Markdown shortcuts work"}</span>
       </div>

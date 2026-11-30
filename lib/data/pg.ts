@@ -69,7 +69,7 @@ async function ctxFor(tx: Tx, space: T.Space): Promise<T.SpaceContext | null> {
   const role = await spaceRole(tx, space.id);
   if (!role) return null;
   const [org] = await tx<T.Org[]>`select id, name, slug, plan, seat_limit from orgs where id = ${space.orgId}`;
-  const types = await tx<T.WorkType[]>`select id, space_id, name, level, icon, position, defaults from work_types where space_id = ${space.id} order by position`;
+  const types = (await tx<T.WorkType[]>`select id, space_id, name, level, icon, position, defaults from work_types where space_id = ${space.id} order by position`).map((t) => ({ ...t, defaults: cleanDefaults(t.defaults) }));
   const statuses = await tx<T.Status[]>`select id, space_id, name, category, position from statuses where space_id = ${space.id} order by position`;
   const [board] = await tx<T.Board[]>`select id, space_id, name, next_sprint_no from boards where space_id = ${space.id} order by created_at limit 1`;
   const columns = await tx<T.BoardColumn[]>`
@@ -473,9 +473,13 @@ export async function createWorkItem(uid: string, input: CreateInput): Promise<T
       select cs.status_id as id from boards b join board_columns c on c.board_id = b.id join column_statuses cs on cs.column_id = c.id join statuses s on s.id = cs.status_id
       where b.space_id = ${input.spaceId} order by c.position, s.position limit 1`)[0]?.id;
     let sprintId = input.sprintId ?? null;
-    const [lvl] = await tx<{ level: number; defaults: T.TypeDefaults }[]>`select level, defaults from work_types where id = ${typeId} and space_id = ${input.spaceId}`;
+    const [lvl] = await tx<{ level: number; defaults: unknown; fields: T.SpaceFields }[]>`
+      select t.level, t.defaults, s.fields from work_types t join spaces s on s.id = t.space_id where t.id = ${typeId} and t.space_id = ${input.spaceId}`;
     if (!lvl) return fail("Pick a work type from this space.");
-    const d = lvl.defaults ?? {};
+    const d = cleanDefaults(lvl.defaults);
+    // BUG-020: a default for a field the space has switched off isn't applied
+    if (!lvl.fields.labels) delete d.labels;
+    if (!lvl.fields.points) delete d.points;
     // a default assignee only applies if they can still work in this space
     const defAssignee = d.assignee === "creator" ? uid : d.assignee ?? null;
     const assigneeId = input.assigneeId !== undefined ? input.assigneeId
@@ -688,7 +692,7 @@ export async function createTargets(uid: string) {
     for (const sp of spaces.filter((x) => canWrite(x.role))) {
       out.push({
         spaceId: sp.id, key: sp.key, name: sp.name, kind: sp.kind, fields: sp.fields, me: uid,
-        types: await tx<{ id: string; name: string; icon: T.WorkTypeIcon; level: number; defaults: T.TypeDefaults }[]>`select id, name, icon, level, defaults from work_types where space_id = ${sp.id} order by position`,
+        types: (await tx<{ id: string; name: string; icon: T.WorkTypeIcon; level: number; defaults: T.TypeDefaults }[]>`select id, name, icon, level, defaults from work_types where space_id = ${sp.id} order by position`).map((t) => ({ ...t, defaults: cleanDefaults(t.defaults) })),
         people: await tx<{ id: string; displayName: string }[]>`select p.id, p.display_name from org_members om join profiles p on p.id = om.user_id where om.org_id = ${orgs[0].id} and om.role <> 'guest' order by p.display_name`,
         sprints: await tx<{ id: string; name: string; state: string }[]>`select s.id, s.name, s.state from sprints s join boards b on b.id = s.board_id where b.space_id = ${sp.id} and s.state <> 'closed' order by s.position`,
         epics: await tx<{ id: string; key: string; summary: string }[]>`
@@ -950,6 +954,17 @@ export async function updateSpaceFields(uid: string, spaceId: string, p: { field
     }
     return ok(undefined);
   }));
+}
+
+/** Keep only well-formed defaults (BUG-019): stored values are never trusted to have the right shape. */
+export function cleanDefaults(raw: unknown): T.TypeDefaults {
+  const d = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>, out: T.TypeDefaults = {};
+  if (d.assignee === "creator" || (typeof d.assignee === "string" && /^[0-9a-f-]{36}$/.test(d.assignee))) out.assignee = d.assignee;
+  if (typeof d.priority === "number" && [1, 2, 3, 4, 5].includes(d.priority)) out.priority = d.priority as T.TypeDefaults["priority"];
+  if (Array.isArray(d.labels) && d.labels.length <= 10 && d.labels.every((l) => typeof l === "string" && l.length > 0 && l.length <= 40 && !/\s/.test(l))) out.labels = d.labels as string[];
+  if (typeof d.points === "number" && Number.isFinite(d.points) && d.points >= 0 && d.points <= 100) out.points = d.points;
+  if (typeof d.description === "string" && d.description.trim() && d.description.length <= 2000) out.description = d.description;
+  return out;
 }
 
 /** What new items of a type start with (space admins). */
