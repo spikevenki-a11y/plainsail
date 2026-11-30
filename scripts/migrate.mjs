@@ -5,8 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 
-const url = process.env.DATABASE_URL;
-if (!url) { console.error("Set DATABASE_URL"); process.exit(1); }
+// Migrations need a session connection (Supabase "direct" or "session pooler", port 5432), not the
+// transaction pooler the app uses, because they hold a lock across statements. MIGRATE_DATABASE_URL wins.
+const url = process.env.MIGRATE_DATABASE_URL || process.env.DATABASE_URL;
+if (!url) { console.error("Set MIGRATE_DATABASE_URL or DATABASE_URL"); process.exit(1); }
+if (/:6543\//.test(url)) console.warn("warning: port 6543 is the transaction pooler; use the session connection (port 5432) for migrations");
 const sql = postgres(url, { max: 1, onnotice: () => {} });
 const dir = path.join(process.cwd(), "supabase", "migrations");
 try {
@@ -14,6 +17,8 @@ try {
     await sql.unsafe(fs.readFileSync(path.join(process.cwd(), "supabase", "local", "bootstrap.sql"), "utf8"));
     console.log("bootstrap: local Supabase stand-in ready");
   }
+  // one migrator at a time: two deploys finishing together wait for each other instead of racing
+  await sql`select pg_advisory_lock(727274)`;
   await sql`create schema if not exists app_migrations`;
   await sql`create table if not exists app_migrations.applied (version text primary key, applied_at timestamptz not null default now())`;
   const done = new Set((await sql`select version from app_migrations.applied`).map((r) => r.version));
@@ -31,5 +36,6 @@ try {
   console.error("migration failed:", e.message);
   process.exitCode = 1;
 } finally {
+  await sql`select pg_advisory_unlock_all()`.catch(() => {});
   await sql.end();
 }
