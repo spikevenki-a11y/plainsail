@@ -20,6 +20,8 @@ export default function Privacy() {
         <li>Stripe: payments and invoices.</li>
         <li>Resend: sending email.</li>
         <li>Google: only if you choose “Continue with Google”.</li>
+        <li>Sentry: error reports, so we can fix crashes. We turn off collection of user details, cookies, headers, request bodies and query strings.</li>
+        <li>Plausible: counts page visits without cookies and without identifying you.</li>
       </ul>
       <h2>Your choices</h2>
       <ul>
@@ -27,6 +29,8 @@ export default function Privacy() {
         <li>Delete your account in Account settings. Teams where you’re the only member are deleted with all their work.</li>
         <li>Ask for a copy of your data or a correction: [contact email].</li>
       </ul>
+      <h2>Cookies</h2>
+      <p>Only the ones needed to keep you signed in and secure. No advertising or tracking cookies.</p>
       <h2>Retention</h2>
       <p>Deleted work items are removed for good after 30 days. Database backups are kept for [7] days.</p>
       <p>Last updated: [date].</p>
