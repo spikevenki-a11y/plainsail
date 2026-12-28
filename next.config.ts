@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   poweredByHeader: false,
+  // the Projects list used to live at /spaces; keep old links and bookmarks working
+  async redirects() {
+    return [{ source: "/spaces", destination: "/projects", permanent: true }];
+  },
   async headers() {
     return [{
       source: "/:path*",

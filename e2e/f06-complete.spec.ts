@@ -1,13 +1,13 @@
 import { test, expect, signUpNew, unique, db } from "./fixtures";
 
 test.describe("F06 close the sprint", () => {
-  test("F06-H1 + E1 + E2 complete a sprint in a fresh space", async ({ page, a11y }) => {
+  test("F06-H1 + E1 + E2 complete a sprint in a fresh project", async ({ page, a11y }) => {
     const team = unique("Closers ");
     await signUpNew(page, "Sprint Closer", `${unique("sc")}@example.test`);
     await page.waitForURL(/onboarding/);
     await page.getByLabel("Team name").fill(team);
-    await page.getByLabel("First space").fill("Close Out");
-    await page.getByRole("button", { name: "Create team and space" }).click();
+    await page.getByLabel("First project").fill("Close Out");
+    await page.getByRole("button", { name: "Create team and project" }).click();
     await page.waitForURL(/\/s\/CO\/backlog/);
     await page.getByRole("button", { name: "Create item in CO Sprint 1" }).click();
     for (const s of ["Done story", "Open story"]) {

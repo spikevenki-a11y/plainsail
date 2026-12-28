@@ -15,7 +15,7 @@ const getters: Record<Key, (i: ItemView) => string | number> = {
 /** Sortable items table for the list view and search results. A row links to `${hrefPrefix}${key}`. */
 export function ItemsTable({ items, hrefPrefix, selectedKey, label, showSpace, pointsField = true }: {
   items: ItemView[]; hrefPrefix: string; selectedKey?: string; label: string; showSpace?: boolean;
-  /** false when the space has story points switched off; the column still shows if an item has points */
+  /** false when the project has story points switched off; the column still shows if an item has points */
   pointsField?: boolean;
 }) {
   const showPoints = pointsField || items.some((i) => i.points != null);

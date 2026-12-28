@@ -23,9 +23,9 @@ async function ForYou() {
       <h1 className="text-xl font-semibold"><Greeting name={user.displayName.split(" ")[0]} /></h1>
 
       <section aria-labelledby="spaces-h" className="mt-6">
-        <div className="flex items-center justify-between"><h2 id="spaces-h" className="font-semibold">Your spaces</h2><Link href="/spaces" className="text-sm text-fg-accent hover:underline">View all</Link></div>
+        <div className="flex items-center justify-between"><h2 id="spaces-h" className="font-semibold">Your projects</h2><Link href="/projects" className="text-sm text-fg-accent hover:underline">View all</Link></div>
         {v.spaces.length === 0 ? (
-          <EmptyState icon={<FolderPlus />} title="No spaces yet" body="A space is where one team’s work lives. Make one, then add your first item." action={<Link href="/spaces?new=1" className={buttonStyles({ variant: "primary" })}>Create a space</Link>} />
+          <EmptyState icon={<FolderPlus />} title="No projects yet" body="A project is where one team’s work lives. Make one, then add your first item." action={<Link href="/projects?new=1" className={buttonStyles({ variant: "primary" })}>Create a project</Link>} />
         ) : (
           <ul className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {v.spaces.map((s) => (

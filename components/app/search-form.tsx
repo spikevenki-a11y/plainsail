@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 
-const examples = ["assignee:me status:\"in progress\"", "type:bug priority:high", "sprint:active label:mobile", "space:WEB checkout"];
+const examples = ["assignee:me status:\"in progress\"", "type:bug priority:high", "sprint:active label:mobile", "project:WEB checkout"];
 
 export function SearchForm({ q, error }: { q: string; error?: string }) {
   const router = useRouter();
@@ -19,7 +19,7 @@ export function SearchForm({ q, error }: { q: string; error?: string }) {
       </div>
       {error ? <p id="q-err" role="alert" className="mt-1 text-sm text-fg-danger">{error}</p> : (
         <p id="q-help" className="mt-1 text-sm text-fg-muted">
-          Fields: status, assignee (me, none, a name), type, priority, label, space, sprint (active, none). Try{" "}
+          Fields: status, assignee (me, none, a name), type, priority, label, project, sprint (active, none). Try{" "}
           {examples.map((x, i) => <span key={x}>{i > 0 && ", "}<button type="button" className="font-mono text-fg-accent hover:underline" onClick={() => { setValue(x); go(x); }}>{x}</button></span>)}
         </p>
       )}

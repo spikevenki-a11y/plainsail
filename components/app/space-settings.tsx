@@ -38,15 +38,15 @@ export function SpaceSettings({ ctx, people, me }: { ctx: SpaceContext; people: 
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <ScreenHeader crumbs={[{ href: "/spaces", label: "Spaces" }, { href: base, label: ctx.space.name }]} title="Space settings" />
+      <ScreenHeader crumbs={[{ href: "/projects", label: "Projects" }, { href: base, label: ctx.space.name }]} title="Project settings" />
       <div className="mx-auto flex w-full max-w-[880px] flex-col gap-6 px-4 py-6 sm:px-6">
-        {!isAdmin && <Notice tone="info">Only space admins can change these settings. You’re {ctx.role === "viewer" ? "a viewer" : "a member"} here.</Notice>}
+        {!isAdmin && <Notice tone="info">Only project admins can change these settings. You’re {ctx.role === "viewer" ? "a viewer" : "a member"} here.</Notice>}
 
         <section aria-labelledby="details-h" className="rounded-md border border-border p-5">
           <h2 id="details-h" className="font-semibold">Details</h2>
           <form className="mt-4 grid gap-4 sm:grid-cols-[1fr_160px]" onSubmit={(e) => {
             e.preventDefault();
-            if (!name.trim()) return setNameErr("Give the space a name.");
+            if (!name.trim()) return setNameErr("Give the project a name.");
             setNameErr(undefined);
             act(() => updateSpaceSettings(ctx.space.id, { name }), "Name saved");
           }}>
@@ -55,19 +55,19 @@ export function SpaceSettings({ ctx, people, me }: { ctx: SpaceContext; people: 
             {isAdmin && <div><Button type="submit" variant="primary" loading={pending} disabled={name === ctx.space.name}>Save name</Button></div>}
           </form>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <Field label="Space lead" help="Shown on the Spaces list. Doesn’t change permissions.">{(p) => (
-              <Select id={p.id} label="Space lead" disabled={!isAdmin} value={ctx.space.leadId ?? NONE}
+            <Field label="Project lead" help="Shown on the Projects list. Doesn’t change permissions.">{(p) => (
+              <Select id={p.id} label="Project lead" disabled={!isAdmin} value={ctx.space.leadId ?? NONE}
                 onValueChange={(v) => act(() => updateSpaceSettings(ctx.space.id, { leadId: v === NONE ? null : v }), "Lead updated")}
                 options={[{ value: NONE, label: "No lead" }, ...people.filter((x) => x.orgRole !== "guest").map((x) => ({ value: x.id, label: x.displayName }))]} />
             )}</Field>
           </div>
           <fieldset className="mt-5" disabled={!isAdmin}>
-            <legend className="text-sm font-semibold text-fg-muted">Who can see this space</legend>
+            <legend className="text-sm font-semibold text-fg-muted">Who can see this project</legend>
             <div className="mt-2 grid gap-3 sm:grid-cols-2">
               {(["open", "private"] as const).map((a) => (
                 <label key={a} className={cn("flex cursor-pointer gap-3 rounded-md border-2 p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus", ctx.space.access === a ? "border-accent bg-accent-subtle" : "border-border hover:bg-surface", !isAdmin && "cursor-default opacity-80")}>
                   <input type="radio" name="access" className="sr-only" checked={ctx.space.access === a}
-                    onChange={() => act(() => updateSpaceSettings(ctx.space.id, { access: a }), a === "open" ? "Space is open to the team" : "Space is private")} />
+                    onChange={() => act(() => updateSpaceSettings(ctx.space.id, { access: a }), a === "open" ? "Project is open to the team" : "Project is private")} />
                   {a === "open" ? <Globe className="mt-0.5 size-5 shrink-0 text-fg-accent" aria-hidden /> : <Lock className="mt-0.5 size-5 shrink-0 text-fg-accent" aria-hidden />}
                   <span><span className="block font-semibold">{a === "open" ? "Everyone in the team" : "Only people added here"}</span>
                     <span className="block text-sm text-fg-muted">{a === "open" ? "Team members can view and edit. Guests need to be added." : "Team admins always have access."}</span></span>
@@ -110,10 +110,10 @@ export function SpaceSettings({ ctx, people, me }: { ctx: SpaceContext; people: 
                             options={(["admin", "member", "viewer"] as const).map((r) => ({ value: r, label: roleText[r] }))} />
                         )}
                       </Td>
-                      <Td className="max-sm:hidden text-sm text-fg-muted">{x.source === "team" ? `Team ${x.orgRole}` : x.source === "open" ? "Open space, team member" : "Added to this space"}</Td>
+                      <Td className="max-sm:hidden text-sm text-fg-muted">{x.source === "team" ? `Team ${x.orgRole}` : x.source === "open" ? "Open project, team member" : "Added to this project"}</Td>
                       <Td>{isAdmin && x.source === "space" && (
-                        <IconButton label={`Remove ${x.displayName} from this space`} icon={<Trash2 />} size="sm"
-                          onClick={() => act(() => setSpaceRole(ctx.space.id, x.id, null), ctx.space.access === "open" && x.orgRole === "member" ? `${x.displayName}’s role reset to member (open space)` : `${x.displayName} removed`)} />
+                        <IconButton label={`Remove ${x.displayName} from this project`} icon={<Trash2 />} size="sm"
+                          onClick={() => act(() => setSpaceRole(ctx.space.id, x.id, null), ctx.space.access === "open" && x.orgRole === "member" ? `${x.displayName}’s role reset to member (open project)` : `${x.displayName} removed`)} />
                       )}</Td>
                     </Tr>
                   );

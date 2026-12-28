@@ -17,6 +17,6 @@ async function Item({ params }: Props) {
   const d = await data.getItemDetail(user.id, decodeURIComponent(itemKey));
   if (d === "not_found")
     return <EmptyState icon={<SearchX />} title={`${itemKey.toUpperCase()} doesn't exist`} body="It may have been deleted, or the key is mistyped." action={<Link href="/" className={buttonStyles({ variant: "primary" })}>Go home</Link>} />;
-  if (d === "forbidden") return <EmptyState icon={<Lock />} title="You don't have access to this item" body="It's in a space you're not a member of. Ask a space admin to add you." />;
+  if (d === "forbidden") return <EmptyState icon={<Lock />} title="You don't have access to this item" body="It's in a project you're not a member of. Ask a project admin to add you." />;
   return <ItemDetailView detail={d} variant="page" />;
 }

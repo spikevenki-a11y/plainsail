@@ -12,14 +12,14 @@ export const metadata: Metadata = {
 
 // Copy lives in replica/launch/landing.md; keep the two in step.
 const steps = [
-  ["Name your team and make a space", "Scrum or Kanban. That’s the setup."],
+  ["Name your team and make a project", "Scrum or Kanban. That’s the setup."],
   ["Fill the backlog", "Press C anywhere and type. Rank by dragging, or with the keyboard."],
   ["Run the sprint", "Start it, move cards across the board, close it, and read the report."],
 ] as const;
 
 const features = [
   { Icon: Gauge, title: "Fast on purpose", body: "Every release is tested against a speed budget: server responses under 200 ms, and items that open the moment you click." },
-  { Icon: SlidersHorizontal, title: "Simple by default", body: "New spaces start with only the fields you need. Turn on points, labels or due dates when your team wants them." },
+  { Icon: SlidersHorizontal, title: "Simple by default", body: "New projects start with only the fields you need. Turn on points, labels or due dates when your team wants them." },
   { Icon: Keyboard, title: "Fewer clicks", body: "Single keys on an open item: S status, A assignee, I take it, P priority, M move to a sprint. Press ? for the list." },
   { Icon: ListChecks, title: "Defaults that save typing", body: "Each work type can start with an assignee, a priority, labels and a description template." },
   { Icon: LayoutGrid, title: "Cards show what you choose", body: "Pick the fields on board cards, including due dates that turn red when they’re late." },

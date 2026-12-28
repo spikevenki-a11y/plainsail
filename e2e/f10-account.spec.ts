@@ -30,8 +30,8 @@ test.describe("F10 account and auth", () => {
     await signUpNew(page, "Leaving Soon", email);
     await page.waitForURL(/onboarding/);
     await page.getByLabel("Team name").fill(unique("Solo "));
-    await page.getByLabel("First space").fill("Gone");
-    await page.getByRole("button", { name: "Create team and space" }).click();
+    await page.getByLabel("First project").fill("Gone");
+    await page.getByRole("button", { name: "Create team and project" }).click();
     await page.waitForURL(/\/backlog/);
     await page.goto("/account");
     const btn = page.getByRole("button", { name: "Delete my account" });

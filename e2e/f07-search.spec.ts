@@ -1,6 +1,18 @@
 import { test, expect, signInAs, signUpNew, unique, db } from "./fixtures";
 
 test.describe("F07 find work", () => {
+  test("F07-H3 project: narrows to one project, and the old space: name and /spaces link still work", async ({ page }) => {
+    await signInAs(page, "Priya Raman");
+    for (const field of ["project", "space"]) {
+      await page.goto("/search?q=" + encodeURIComponent(`${field}:MOB`));
+      const keys = page.getByRole("table", { name: "Search results" }).locator("tbody tr");
+      await expect(keys.first()).toBeVisible();
+      for (const row of await keys.allInnerTexts()) expect(row).toMatch(/MOB-\d+/);
+    }
+    await page.goto("/spaces?new=1");
+    await expect(page).toHaveURL(/\/projects/);
+    await expect(page.getByRole("dialog", { name: "Create project" })).toBeVisible();
+  });
   test("F07-H1 field query", async ({ page, a11y }) => {
     await signInAs(page, "Priya Raman");
     await page.goto("/search?q=" + encodeURIComponent('type:bug status:"to do"'));
@@ -68,8 +80,8 @@ test.describe("F07 find work", () => {
     await signUpNew(page, "Searcher", `${unique("srch")}@other.test`);
     await page.waitForURL(/onboarding/);
     await page.getByLabel("Team name").fill("Search Co");
-    await page.getByLabel("First space").fill("Lookups");
-    await page.getByRole("button", { name: "Create team and space" }).click();
+    await page.getByLabel("First project").fill("Lookups");
+    await page.getByRole("button", { name: "Create team and project" }).click();
     await page.waitForURL(/\/backlog/);
     await page.goto("/search?q=checkout");
     await expect(page.getByRole("heading", { name: "No matching items" })).toBeVisible();

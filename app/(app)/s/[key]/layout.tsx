@@ -23,7 +23,7 @@ async function Space({ children, params }: { children: React.ReactNode; params: 
   if (ctx === "forbidden")
     return (
       <main id="main" className="flex flex-1 items-center justify-center">
-        <EmptyState icon={<Lock />} title="You don't have access to this space" body="Ask a space admin to add you, or pick another space from the Spaces list." />
+        <EmptyState icon={<Lock />} title="You don't have access to this project" body="Ask a project admin to add you, or pick another project from the Projects list." />
       </main>
     );
   return (

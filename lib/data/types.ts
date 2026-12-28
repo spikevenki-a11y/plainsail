@@ -15,7 +15,7 @@ export type Space = {
   id: string; orgId: string; key: string; name: string; kind: "scrum" | "kanban";
   access: "open" | "private"; leadId: string | null; nextNumber: number; enforceTransitions: boolean;
   createdAt: string; updatedAt: string;
-  /** Optional fields this space uses. Summary, type, status, assignee, priority, epic and sprint are always on. */
+  /** Optional fields this project uses. Summary, type, status, assignee, priority, epic and sprint are always on. */
   fields: SpaceFields;
   /** What board cards show besides summary, type and key. */
   cardFields: CardField[];

@@ -6,8 +6,8 @@ import { buttonStyles } from "@/components/ui/button";
 export default function NotFound() {
   return (
     <main id="main" className="flex flex-1 items-center justify-center">
-      <EmptyState icon={<SearchX />} title="We couldn’t find that page" body="The space or item may have been renamed or deleted, or the link has a typo."
-        action={<Link href="/spaces" className={buttonStyles({ variant: "primary" })}>See all spaces</Link>} />
+      <EmptyState icon={<SearchX />} title="We couldn’t find that page" body="The project or item may have been renamed or deleted, or the link has a typo."
+        action={<Link href="/projects" className={buttonStyles({ variant: "primary" })}>See all projects</Link>} />
     </main>
   );
 }

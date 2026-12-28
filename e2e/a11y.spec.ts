@@ -1,7 +1,7 @@
 import { test, expect, signInAs } from "./fixtures";
 
 // A11Y-1: axe on every built screen, desktop and phone.
-const routes = ["/", "/spaces", "/s/WEB/backlog", "/s/WEB/board", "/s/WEB/list", "/s/WEB/backlog?item=WEB-4", "/browse/WEB-7", "/search?q=checkout", "/admin/people", "/account", "/admin/billing", "/s/OPS/backlog", "/s/MOB/board", "/spaces?new=1", "/s/WEB/timeline"];
+const routes = ["/", "/projects", "/s/WEB/backlog", "/s/WEB/board", "/s/WEB/list", "/s/WEB/backlog?item=WEB-4", "/browse/WEB-7", "/search?q=checkout", "/admin/people", "/account", "/admin/billing", "/s/OPS/backlog", "/s/MOB/board", "/projects?new=1", "/s/WEB/timeline"];
 
 for (const width of [1440, 390]) {
   test.describe(`A11Y-1 at ${width}px`, () => {

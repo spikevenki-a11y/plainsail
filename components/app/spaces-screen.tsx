@@ -23,20 +23,20 @@ export function SpacesScreen({ spaces, orgId, canCreate, openNew }: { spaces: Ro
   return (
     <div className="mx-auto w-full max-w-content-max px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-lg font-semibold">Spaces</h1>
-        {canCreate && <Button variant="primary" className="ml-auto" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Create space</Button>}
+        <h1 className="text-lg font-semibold">Projects</h1>
+        {canCreate && <Button variant="primary" className="ml-auto" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Create project</Button>}
       </div>
       <div className="relative mt-4 w-full sm:w-72">
         <Search className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-fg-muted" aria-hidden />
-        <Input aria-label="Search spaces" placeholder="Search spaces" value={q} onChange={(e) => setQ(e.target.value)} className="pl-7" />
+        <Input aria-label="Search projects" placeholder="Search projects" value={q} onChange={(e) => setQ(e.target.value)} className="pl-7" />
       </div>
       <div className="mt-4">
         {spaces.length === 0 ? (
-          <EmptyState icon={<FolderPlus />} title="No spaces yet" body="A space is where one team’s work lives. Make one, then add your first item." action={canCreate && <Button variant="primary" onClick={() => setCreating(true)}>Create your first space</Button>} />
+          <EmptyState icon={<FolderPlus />} title="No projects yet" body="A project is where one team’s work lives. Make one, then add your first item." action={canCreate && <Button variant="primary" onClick={() => setCreating(true)}>Create your first project</Button>} />
         ) : shown.length === 0 ? (
-          <EmptyState icon={<Search />} title={`No spaces match “${q}”`} action={<Button variant="link" onClick={() => setQ("")}>Clear search</Button>} />
+          <EmptyState icon={<Search />} title={`No projects match “${q}”`} action={<Button variant="link" onClick={() => setQ("")}>Clear search</Button>} />
         ) : (
-          <Table label="Spaces">
+          <Table label="Projects">
             <thead><tr>
               <Th sort={sort === "name" ? "asc" : "none"} onSort={() => setSort("name")}>Name</Th>
               <Th sort={sort === "key" ? "asc" : "none"} onSort={() => setSort("key")}>Key</Th>
@@ -89,8 +89,8 @@ function CreateSpaceModal({ orgId, onClose }: { orgId: string; onClose: () => vo
   }, [key, keyValid, orgId]);
 
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title="Create space"
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" form="create-space" loading={pending} disabled={!name.trim() || keyMsg?.tone !== "ok"}>Create space</Button></>}>
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Create project"
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" form="create-space" loading={pending} disabled={!name.trim() || keyMsg?.tone !== "ok"}>Create project</Button></>}>
       <form id="create-space" className="flex flex-col gap-4" onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
