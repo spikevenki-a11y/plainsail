@@ -59,7 +59,7 @@ test.describe("F04 work the board", () => {
     await page.context().setOffline(false);
   });
 
-  test("F04-E3 scrum space without a running sprint", async ({ page }) => {
+  test("F04-E3 scrum project without a running sprint", async ({ page }) => {
     await signInAs(page, "Priya Raman");
     await page.goto("/s/OPS/board");
     await expect(page.getByRole("heading", { name: "No sprint is running" })).toBeVisible();

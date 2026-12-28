@@ -54,7 +54,7 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
     });
   }
 
-  // fields a space has switched off stay hidden, unless this item already has a value in them
+  // fields a project has switched off stay hidden, unless this item already has a value in them
   const show = {
     points: ctx.space.fields.points || item.points != null,
     labels: ctx.space.fields.labels || item.labels.length > 0,
@@ -219,7 +219,7 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
         <dd className="flex items-center gap-2 px-2"><Avatar name={item.reporter?.displayName} size={20} /><span className="truncate">{item.reporter?.displayName ?? "Unknown"}</span></dd>
       </dl>
       <p className="mt-3 px-2 text-sm text-fg-subtle">Created <RelTime iso={item.createdAt} /> · Updated <RelTime iso={item.updatedAt} /></p>
-      {readOnly && <p className="mx-2 mt-2 rounded-sm bg-info-subtle px-2 py-1 text-sm text-fg-info">You have view-only access to this space.</p>}
+      {readOnly && <p className="mx-2 mt-2 rounded-sm bg-info-subtle px-2 py-1 text-sm text-fg-info">You have view-only access to this project.</p>}
     </aside>
   );
 

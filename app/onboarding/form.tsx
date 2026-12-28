@@ -55,7 +55,7 @@ export function OnboardingForm({ firstName }: { firstName: string }) {
         </fieldset>
 
         <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
-          <Field label="First space" required help="A space holds one team's or one product's work.">{(p) => (
+          <Field label="First project" required help="A project holds one team's or one product's work.">{(p) => (
             <Input {...p} value={spaceName} placeholder="e.g. Website" maxLength={80} onChange={(e) => { setSpaceName(e.target.value); if (!keyTouched) setKey(suggestKey(e.target.value)); }} />
           )}</Field>
           <Field label="Key" required error={keyErr} help={!keyErr ? (key ? `Items will be ${key}-1, ${key}-2…` : "Prefix for item IDs") : undefined}>{(p) => (
@@ -69,7 +69,7 @@ export function OnboardingForm({ firstName }: { firstName: string }) {
 
         {error && <p role="alert" className="rounded-sm bg-danger-subtle px-3 py-2 text-fg-danger">{error}</p>}
         <Button type="submit" variant="primary" size="lg" loading={pending} disabled={!orgName.trim() || !spaceName.trim() || !key || !!keyErr}>
-          Create team and space
+          Create team and project
         </Button>
       </div>
     </form>

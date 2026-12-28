@@ -77,7 +77,7 @@ async function ctxFor(tx: Tx, space: T.Space): Promise<T.SpaceContext | null> {
       coalesce(array_agg(cs.status_id order by s.position) filter (where cs.status_id is not null), '{}') as status_ids
     from board_columns c left join column_statuses cs on cs.column_id = c.id left join statuses s on s.id = cs.status_id
     where c.board_id = ${board.id} group by c.id order by c.position`;
-  // org members who can see the space (guests only if added to it)
+  // org members who can see the project (guests only if added to it)
   const people = await tx<T.User[]>`
     select p.id, p.display_name, coalesce(p.email, '') as email, p.avatar_url, p.time_zone
     from org_members om join profiles p on p.id = om.user_id
@@ -93,7 +93,7 @@ async function spaceByKey(tx: Tx, key: string) {
   const rows = await tx<T.Space[]>`select ${spaceCols(tx)} from spaces s where s.key = ${key.toUpperCase()} order by s.created_at limit 1`;
   return rows[0] ?? null;
 }
-/** Distinguish "doesn't exist in your orgs" from "exists but you can't see it" (private space). */
+/** Distinguish "doesn't exist in your orgs" from "exists but you can't see it" (private project). */
 async function spaceExistsInMyOrgs(uid: string, key: string) {
   return asService(async (tx) => (await tx`
     select 1 from spaces s join org_members om on om.org_id = s.org_id and om.user_id = ${uid} where s.key = ${key.toUpperCase()} limit 1`).length > 0);
@@ -259,13 +259,15 @@ export async function forYou(uid: string) {
 /** Our own query language: free text plus field:value. Compiled to parameterised SQL. */
 export async function search(uid: string, q: string): Promise<T.Result<{ items: T.ItemView[]; terms: string[] }>> {
   const tokens = q.match(/(\w+:"[^"]*"|\w+:\S+|"[^"]*"|\S+)/g) ?? [];
-  const known = ["status", "assignee", "type", "space", "label", "priority", "sprint"];
+  const known = ["status", "assignee", "type", "project", "label", "priority", "sprint"];
   const filters: [string, string][] = []; const text: string[] = [];
   for (const t of tokens) {
     const m = t.match(/^(\w+):(.*)$/);
     if (m) {
-      if (!known.includes(m[1].toLowerCase())) return fail(`Unknown field “${m[1]}”. Try: ${known.join(", ")}.`);
-      filters.push([m[1].toLowerCase(), m[2].replace(/^"|"$/g, "").toLowerCase()]);
+      // "space" is the old name for "project": filters saved before the rename still use it
+      const field = m[1].toLowerCase() === "space" ? "project" : m[1].toLowerCase();
+      if (!known.includes(field)) return fail(`Unknown field “${m[1]}”. Try: ${known.join(", ")}.`);
+      filters.push([field, m[2].replace(/^"|"$/g, "").toLowerCase()]);
     } else text.push(t.replace(/^"|"$/g, ""));
   }
   const orgs = await listOrgs(uid);
@@ -279,7 +281,7 @@ export async function search(uid: string, q: string): Promise<T.Result<{ items: 
         f === "status" ? tx`(lower(st.name) = ${v} or st.category = ${v.replace(/\s+/g, "_")})`
         : f === "assignee" ? (v === "me" ? tx`wi.assignee_id = ${uid}` : v === "none" ? tx`wi.assignee_id is null` : tx`lower(a.display_name) like ${like}`)
         : f === "type" ? tx`lower(wt.name) like ${v.replace(/[%_\\]/g, "\\$&") + "%"}`
-        : f === "space" ? tx`lower(sp.key) = ${v}`
+        : f === "project" ? tx`lower(sp.key) = ${v}`
         : f === "label" ? tx`exists (select 1 from unnest(wi.labels) l where lower(l) = ${v})`
         : f === "priority" ? tx`wi.priority = ${pr.includes(v) ? pr.indexOf(v) + 1 : Number(v) || 0}`
         : v === "none" ? tx`wi.sprint_id is null` : v === "active" ? tx`exists (select 1 from sprints s2 where s2.id = wi.sprint_id and s2.state = 'active')` : tx`false`;
@@ -358,7 +360,7 @@ export async function keyAvailable(uid: string, orgId: string, key: string): Pro
   return guard<{ available: boolean; suggestion?: string }>(() => asUser(uid, async (tx) => {
     const [r] = await tx<{ role: string | null }[]>`select org_role(${orgId}) as role`;
     if (!r?.role) return fail("You’re not in that team.");
-    // keys must be unique across the org, including private spaces this user can't see
+    // keys must be unique across the org, including private projects this user can't see
     const taken = async (x: string) => (await asService((s) => s`select 1 from spaces where org_id = ${orgId} and key = ${x}`)).length > 0;
     if (!(await taken(k))) return ok({ available: true });
     let i = 2; while (await taken(`${k.slice(0, 9)}${i}`)) i++;
@@ -372,9 +374,9 @@ export async function createSpace(uid: string, orgId: string, input: { key: stri
   if (!avail.data.available) return fail(`The key ${input.key.toUpperCase()} is already used. Try ${avail.data.suggestion}.`);
   return guard(() => asUser(uid, async (tx) => {
     const [r] = await tx<{ role: string | null }[]>`select org_role(${orgId}) as role`;
-    if (!r?.role || r.role === "guest") return fail("Only members can create spaces.");
+    if (!r?.role || r.role === "guest") return fail("Only members can create projects.");
     const [{ id }] = await tx<{ id: string }[]>`select create_space(${orgId}, ${input.key}, ${input.name}, ${input.kind}) as id`;
-    // simple by default: scrum spaces need points for planning and reports; nothing else optional is on
+    // simple by default: scrum projects need points for planning and reports; nothing else optional is on
     if (input.kind === "scrum") await tx`update spaces set fields = fields || '{"points": true}'::jsonb where id = ${id}`;
     const [sp] = await tx<T.Space[]>`select ${spaceCols(tx)} from spaces s where s.id = ${id}`;
     return ok(sp);
@@ -444,7 +446,7 @@ async function notify(rows: { userId: string; orgId: string; workItemId: string 
 
 // ---------------------------------------------------------------- work item writes
 async function ranksBetween(tx: Tx, spaceId: string, prev: string | null, next: string | null, n = 1) {
-  // Ranks are global per space; the target list may be empty or have other lists' items between its
+  // Ranks are global per project; the target list may be empty or have other lists' items between its
   // neighbours. If the gap holds an existing rank, narrow to the gap between two adjacent ranks,
   // which is always free.
   const keys = generateNKeysBetween(prev, next, n);
@@ -464,8 +466,8 @@ export type CreateInput = {
 export async function createWorkItem(uid: string, input: CreateInput): Promise<T.Result<T.ItemView>> {
   const r = await guard(() => asUser(uid, async (tx) => {
     const role = await spaceRole(tx, input.spaceId);
-    if (!role) return fail("Space not found.");
-    if (!canWrite(role)) return fail("You can view this space but not add to it.");
+    if (!role) return fail("Project not found.");
+    if (!canWrite(role)) return fail("You can view this project but not add to it.");
     const [rl] = await tx<{ ok: boolean }[]>`select hit_rate_limit('create_item', 120, 60) as ok`;
     if (!rl.ok) return fail("You’re creating items very fast. Wait a moment and try again.");
     const typeId = input.typeId ?? (await tx<{ id: string }[]>`select id from work_types where space_id = ${input.spaceId} and name = 'Task'`)[0]?.id;
@@ -475,12 +477,12 @@ export async function createWorkItem(uid: string, input: CreateInput): Promise<T
     let sprintId = input.sprintId ?? null;
     const [lvl] = await tx<{ level: number; defaults: unknown; fields: T.SpaceFields }[]>`
       select t.level, t.defaults, s.fields from work_types t join spaces s on s.id = t.space_id where t.id = ${typeId} and t.space_id = ${input.spaceId}`;
-    if (!lvl) return fail("Pick a work type from this space.");
+    if (!lvl) return fail("Pick a work type from this project.");
     const d = cleanDefaults(lvl.defaults);
-    // BUG-020: a default for a field the space has switched off isn't applied
+    // BUG-020: a default for a field the project has switched off isn't applied
     if (!lvl.fields.labels) delete d.labels;
     if (!lvl.fields.points) delete d.points;
-    // a default assignee only applies if they can still work in this space
+    // a default assignee only applies if they can still work in this project
     const defAssignee = d.assignee === "creator" ? uid : d.assignee ?? null;
     const assigneeId = input.assigneeId !== undefined ? input.assigneeId
       : defAssignee && canWrite((await tx<{ role: T.SpaceRole | null }[]>`select space_role_of(${input.spaceId}, ${defAssignee}) as role`)[0]?.role ?? null) ? defAssignee : null;
@@ -545,7 +547,7 @@ export async function rankItems(uid: string, ids: string[], prevId: string | nul
   return guard(() => asUser(uid, async (tx) => {
     const rows = await tx<{ id: string; spaceId: string }[]>`select id, space_id from work_items where id = any(${ids}::uuid[]) and deleted_at is null`;
     if (!rows.length) return fail("Nothing to move.");
-    if (!canWrite(await spaceRole(tx, rows[0].spaceId))) return fail("You can view this space but not reorder it.");
+    if (!canWrite(await spaceRole(tx, rows[0].spaceId))) return fail("You can view this project but not reorder it.");
     const prev = await rankOf(tx, prevId), next = await rankOf(tx, nextId);
     if (prev && next && prev >= next) return fail("The list changed while you were dragging. Try again.");
     const ranks = await ranksBetween(tx, rows[0].spaceId, prev, next, ids.length);
@@ -627,7 +629,7 @@ export async function createSprint(uid: string, boardId: string): Promise<T.Resu
   return guard(() => asUser(uid, async (tx) => {
     const [b] = await tx<{ spaceId: string; key: string }[]>`select b.space_id, s.key from boards b join spaces s on s.id = b.space_id where b.id = ${boardId}`;
     if (!b) return fail("Board not found.");
-    if (!canWrite(await spaceRole(tx, b.spaceId))) return fail("You can’t plan sprints in this space.");
+    if (!canWrite(await spaceRole(tx, b.spaceId))) return fail("You can’t plan sprints in this project.");
     // next_sprint_no isn't writable by members; read the highest number in use instead
     const [{ n }] = await tx<{ n: number }[]>`
       select greatest((select next_sprint_no from boards where id = ${boardId}),
@@ -652,7 +654,7 @@ export async function deleteSprint(uid: string, sprintId: string): Promise<T.Res
   return guard(() => asUser(uid, async (tx) => {
     const [s] = await tx<{ state: string; spaceId: string }[]>`select s.state, b.space_id from sprints s join boards b on b.id = s.board_id where s.id = ${sprintId}`;
     if (!s) return fail("Sprint not found.");
-    if ((await spaceRole(tx, s.spaceId)) !== "admin") return fail("Only space admins can delete sprints.");
+    if ((await spaceRole(tx, s.spaceId)) !== "admin") return fail("Only project admins can delete sprints.");
     if (s.state !== "future") return fail("Only sprints that haven’t started can be deleted.");
     const moved = await tx`update work_items set sprint_id = null where sprint_id = ${sprintId} returning 1`;
     await tx`delete from sprints where id = ${sprintId}`;
@@ -681,7 +683,7 @@ export async function completeSprint(uid: string, sprintId: string, dest: string
   }));
 }
 
-/** What the global Create dialog needs: every space this user can add to. */
+/** What the global Create dialog needs: every project this user can add to. */
 export async function createTargets(uid: string) {
   const orgs = await listOrgs(uid);
   if (!orgs.length) return [];
@@ -761,7 +763,7 @@ export async function getAttachment(uid: string, id: string) {
 export async function deleteAttachment(uid: string, id: string): Promise<T.Result<{ filename: string }>> {
   const r = await guard(() => asUser(uid, async (tx) => {
     const [a] = await tx<{ filename: string; storagePath: string }[]>`delete from attachments where id = ${id} returning filename, storage_path`;
-    return a ? ok(a) : fail("Only the person who added a file, or a space admin, can delete it.");
+    return a ? ok(a) : fail("Only the person who added a file, or a project admin, can delete it.");
   }));
   if (r.ok) await storage.removeObjects([(r.data as unknown as { storagePath: string }).storagePath]).catch(() => {});
   return r.ok ? ok({ filename: r.data.filename }) : r;
@@ -919,7 +921,7 @@ export async function deleteFilter(uid: string, id: string): Promise<T.Result<un
   }));
 }
 
-// ---------------------------------------------------------------- roles (S19 space settings, People)
+// ---------------------------------------------------------------- roles (S19 project settings, People)
 export type SpacePerson = T.User & { orgRole: T.OrgRole; spaceRole: T.SpaceRole | null; source: "team" | "space" | "open" | "none" };
 export async function getSpaceSettings(uid: string, key: string) {
   const ctx = await getSpaceContext(uid, key);
@@ -942,7 +944,7 @@ export async function getSpaceSettings(uid: string, key: string) {
 export async function updateSpaceFields(uid: string, spaceId: string, p: { fields?: Partial<T.SpaceFields>; cardFields?: T.CardField[] }): Promise<T.Result<undefined>> {
   if (p.cardFields && (new Set(p.cardFields).size !== p.cardFields.length || p.cardFields.some((f) => !CARD_FIELDS.includes(f)))) return fail("Pick card fields from the list.");
   return guard(() => asUser(uid, async (tx) => {
-    if ((await spaceRole(tx, spaceId)) !== "admin") return fail("Only space admins can change space settings.");
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail("Only project admins can change project settings.");
     if (p.fields) {
       const patch = Object.fromEntries(Object.entries(p.fields).filter(([k, v]) => ["points", "labels", "dueDate"].includes(k) && typeof v === "boolean"));
       await tx`update spaces set fields = fields || ${tx.json(patch)} where id = ${spaceId}`;
@@ -985,10 +987,10 @@ export async function setTypeDefaults(uid: string, typeId: string, d: T.TypeDefa
   return guard(() => asUser(uid, async (tx) => {
     const [t] = await tx<{ spaceId: string }[]>`select space_id from work_types where id = ${typeId}`;
     if (!t) return fail("That work type no longer exists.");
-    if ((await spaceRole(tx, t.spaceId)) !== "admin") return fail("Only space admins can change space settings.");
+    if ((await spaceRole(tx, t.spaceId)) !== "admin") return fail("Only project admins can change project settings.");
     if (clean.assignee && clean.assignee !== "creator") {
       const [r] = await tx<{ role: T.SpaceRole | null }[]>`select space_role_of(${t.spaceId}, ${clean.assignee}) as role`;
-      if (!canWrite(r?.role ?? null)) return fail("The default assignee has to be able to work in this space.");
+      if (!canWrite(r?.role ?? null)) return fail("The default assignee has to be able to work in this project.");
     }
     await tx`update work_types set defaults = ${tx.json(clean as postgres.JSONValue)} where id = ${typeId}`;
     return ok(clean);
@@ -996,9 +998,9 @@ export async function setTypeDefaults(uid: string, typeId: string, d: T.TypeDefa
 }
 
 export async function updateSpace(uid: string, spaceId: string, p: { name?: string; access?: "open" | "private"; leadId?: string | null }): Promise<T.Result<undefined>> {
-  if (p.name !== undefined && !p.name.trim()) return fail("Give the space a name.");
+  if (p.name !== undefined && !p.name.trim()) return fail("Give the project a name.");
   return guard(() => asUser(uid, async (tx) => {
-    if ((await spaceRole(tx, spaceId)) !== "admin") return fail("Only space admins can change space settings.");
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail("Only project admins can change project settings.");
     const cols: Record<string, unknown> = {};
     if (p.name !== undefined) cols.name = p.name.trim();
     if (p.access !== undefined) cols.access = p.access;
@@ -1011,10 +1013,10 @@ export async function updateSpace(uid: string, spaceId: string, p: { name?: stri
 /** Explicit space role. Team owners and admins are always space admins, so their role here can't change. */
 export async function setSpaceRole(uid: string, spaceId: string, userId: string, role: T.SpaceRole | null): Promise<T.Result<undefined>> {
   return guard(() => asUser(uid, async (tx) => {
-    if ((await spaceRole(tx, spaceId)) !== "admin") return fail("Only space admins can change who has access.");
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail("Only project admins can change who has access.");
     const [om] = await tx<{ role: T.OrgRole }[]>`select om.role from org_members om join spaces s on s.org_id = om.org_id where s.id = ${spaceId} and om.user_id = ${userId}`;
     if (!om) return fail("That person isn’t in this team.");
-    if (om.role === "owner" || om.role === "admin") return fail("Team owners and admins are admins of every space. Change their team role on the People page.");
+    if (om.role === "owner" || om.role === "admin") return fail("Team owners and admins are admins of every project. Change their team role on the People page.");
     if (role === null) await tx`delete from space_members where space_id = ${spaceId} and user_id = ${userId}`;
     else await tx`insert into space_members (space_id, user_id, role) values (${spaceId}, ${userId}, ${role}) on conflict (space_id, user_id) do update set role = excluded.role`;
     return ok(undefined);

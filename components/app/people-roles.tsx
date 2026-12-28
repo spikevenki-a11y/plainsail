@@ -58,7 +58,7 @@ export function PeopleRoles({ orgId, members, invites, me, myRole }: { orgId: st
       </Table>
       {removing && (
         <Modal open onOpenChange={(o) => !o && setRemoving(null)} title={`Remove ${removing.user.displayName}?`} size="sm"
-          description="They lose access to every space in this team right away. Their items and comments stay."
+          description="They lose access to every project in this team right away. Their items and comments stay."
           footer={<><Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>
             <Button variant="danger" loading={pending} onClick={() => { const m = removing; setRemoving(null); act(() => removeOrgMember(orgId, m.userId), `${m.user.displayName} removed from the team`); }}>Remove</Button></>}>
           <p className="text-fg-muted">You can invite them again later.</p>

@@ -7,7 +7,7 @@ export default function Privacy() {
       <h2>What we collect</h2>
       <ul>
         <li>Account: your name, email address and time zone. If you sign in with Google, we receive your name and email from Google.</li>
-        <li>Work you and your team add: spaces, work items, comments, and a history of changes.</li>
+        <li>Work you and your team add: projects, work items, comments, and a history of changes.</li>
         <li>Billing: the team’s plan and seat count. Card details go straight to Stripe; we never see or store them.</li>
         <li>Technical: logs needed to run and secure the service (IP address, browser, errors), kept for up to 30 days.</li>
       </ul>

@@ -17,7 +17,7 @@ test.describe("F19 landing page", () => {
   test("F19-H2 signed-in people still get the app at /", async ({ page }) => {
     await signInAs(page, "Priya Raman");
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Your spaces" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your projects" })).toBeVisible();
   });
 
   test("F19-E1 landing at 390px: no sideways scroll, no axe violations", async ({ page, a11y }) => {

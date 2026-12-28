@@ -1,11 +1,11 @@
 import { test, expect, signInAs } from "./fixtures";
 
-test.describe("F13 roles and space settings (S19, S21)", () => {
-  test("F13-H1 space admin makes a member a viewer, and it applies", async ({ page, browser, a11y }) => {
+test.describe("F13 roles and project settings (S19, S21)", () => {
+  test("F13-H1 project admin makes a member a viewer, and it applies", async ({ page, browser, a11y }) => {
     await signInAs(page, "Priya Raman");
     await page.goto("/s/WEB/settings");
-    await expect(page.getByRole("heading", { name: "Space settings", level: 1 })).toBeVisible();
-    await a11y("S19 space settings");
+    await expect(page.getByRole("heading", { name: "Project settings", level: 1 })).toBeVisible();
+    await a11y("S19 project settings");
     await page.getByRole("combobox", { name: "Role for Sam Okafor" }).click();
     await page.getByRole("option", { name: "Viewer" }).click();
     await expect(page.getByText("Sam Okafor is now viewer").first()).toBeVisible();
@@ -17,19 +17,19 @@ test.describe("F13 roles and space settings (S19, S21)", () => {
     await page.getByRole("option", { name: "Member" }).click();
     await expect(page.getByText("Sam Okafor is now member").first()).toBeVisible();
   });
-  test("F13-H2 rename the space; team admins' roles are locked", async ({ page }) => {
+  test("F13-H2 rename the project; team admins' roles are locked", async ({ page }) => {
     await signInAs(page, "Priya Raman");
     await page.goto("/s/OPS/settings");
     await page.getByLabel("Name").fill("Operations and Support");
     await page.getByRole("button", { name: "Save name" }).click();
     await expect(page.getByText("Name saved").first()).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Operations and Support space" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Operations and Support project" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Role for Ana Silva" })).toHaveCount(0);
   });
   test("F13-N1 members see settings read-only", async ({ page }) => {
     await signInAs(page, "Lena Fischer");
     await page.goto("/s/WEB/settings");
-    await expect(page.getByText("Only space admins can change these settings.")).toBeVisible();
+    await expect(page.getByText("Only project admins can change these settings.")).toBeVisible();
     await expect(page.getByLabel("Name")).toBeDisabled();
     await expect(page.getByRole("combobox", { name: /Role for/ })).toHaveCount(0);
   });

@@ -101,7 +101,7 @@ function Demo() {
       <Section id="fields" title="Inputs and fields">
         <div className="grid gap-4 md:grid-cols-3">
           <Field label="Summary" required help="Keep it short. You can add detail in the description.">{(p) => <Input {...p} placeholder="What needs doing?" />}</Field>
-          <Field label="Space key" required error="That key is taken. Try WEB2.">{(p) => <Input {...p} defaultValue="WEB" />}</Field>
+          <Field label="Project key" required error="That key is taken. Try WEB2.">{(p) => <Input {...p} defaultValue="WEB" />}</Field>
           <Field label="Reporter">{(p) => <Input {...p} defaultValue="Priya Raman" disabled />}</Field>
           <Field label="Sprint goal">{(p) => <Textarea {...p} placeholder="What does this sprint deliver?" />}</Field>
           <div className="flex flex-col gap-1">

@@ -29,10 +29,10 @@ test.describe("F14 reports (S16)", () => {
     await expect(page.getByRole("heading", { name: "WEB Sprint 1", level: 2 })).toBeVisible();
     await expect(page.getByText(/· finished/)).toBeVisible();
   });
-  test("F14-E1 kanban and no-sprint spaces explain themselves", async ({ page }) => {
+  test("F14-E1 kanban and no-sprint projects explain themselves", async ({ page }) => {
     await signInAs(page, "Priya Raman");
     await page.goto("/s/MOB/reports");
-    await expect(page.getByRole("heading", { name: "Sprint reports are for scrum spaces" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sprint reports are for scrum projects" })).toBeVisible();
     await page.goto("/s/OPS/reports");
     await expect(page.getByRole("heading", { name: "No sprint has started yet" })).toBeVisible();
   });

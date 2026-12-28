@@ -129,7 +129,7 @@ export function BacklogScreen({ view, detail, notFoundKey, me }: { view: Backlog
     <div className="flex min-h-0 flex-1">
       <div className={cn("flex min-w-0 flex-1 flex-col", selectedKey && "max-md:hidden")}>
         <ScreenHeader
-          crumbs={[{ href: "/spaces", label: "Spaces" }, { href: base, label: ctx.space.name }]} title="Backlog"
+          crumbs={[{ href: "/projects", label: "Projects" }, { href: base, label: ctx.space.name }]} title="Backlog"
           actions={<Button variant="ghost" selected={showEpics} aria-pressed={showEpics} onClick={() => setShowEpics(!showEpics)}><Layers className="size-4" aria-hidden /> Epics</Button>}
         >
           <FilterBar filters={filters} onChange={setFilters} people={ctx.people} types={ctx.types.filter((t) => t.level === 0)} />
@@ -169,9 +169,9 @@ export function BacklogScreen({ view, detail, notFoundKey, me }: { view: Backlog
                         emptyText={s.state === "active" ? "Nothing in this sprint. Drag items in from the backlog." : "Plan this sprint by dragging items here from the backlog."}
                         actions={
                           <>
-                            {s.state === "active" && <Tooltip content={isAdmin ? "Close the sprint and move open items" : "Only space admins can complete sprints"}><span><Button size="sm" disabled={!isAdmin} onClick={() => setCompleteFor(s)}>Complete sprint</Button></span></Tooltip>}
+                            {s.state === "active" && <Tooltip content={isAdmin ? "Close the sprint and move open items" : "Only project admins can complete sprints"}><span><Button size="sm" disabled={!isAdmin} onClick={() => setCompleteFor(s)}>Complete sprint</Button></span></Tooltip>}
                             {s.state === "future" && s.id === future[0]?.id && (
-                              <Tooltip content={!isAdmin ? "Only space admins can start sprints" : active ? "Complete the active sprint first" : !ids.length ? "Add items to the sprint first" : "Start this sprint"}>
+                              <Tooltip content={!isAdmin ? "Only project admins can start sprints" : active ? "Complete the active sprint first" : !ids.length ? "Add items to the sprint first" : "Start this sprint"}>
                                 <span><Button size="sm" variant="primary" disabled={!isAdmin || !!active || !ids.length} onClick={() => setStartFor(s)}>Start sprint</Button></span>
                               </Tooltip>
                             )}

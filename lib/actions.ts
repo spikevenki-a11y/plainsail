@@ -46,7 +46,7 @@ async function sendInvites(u: string, orgId: string, tokens: { email: string; to
 export async function onboard(input: { orgName: string; spaceName: string; key: string; kind: "scrum" | "kanban"; invites: string }) {
   const p = parse(z.object({
     orgName: z.string().trim().min(1, "Name your team.").max(80),
-    spaceName: z.string().trim().min(1, "Name your first space.").max(80),
+    spaceName: z.string().trim().min(1, "Name your first project.").max(80),
     key: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9]{1,9}$/, "Keys are 2–10 letters or digits and start with a letter."),
     kind: z.enum(["scrum", "kanban"]),
     invites: z.string().max(2000),
@@ -66,7 +66,7 @@ export async function checkKey(orgId: string, key: string) {
   return run((u) => data.keyAvailable(u, orgId, key));
 }
 export async function createSpace(input: { orgId: string; key: string; name: string; kind: "scrum" | "kanban" }) {
-  const p = parse(z.object({ orgId: id, key: z.string(), name: z.string().trim().min(1, "Name the space.").max(80, "Space names are limited to 80 characters."), kind: z.enum(["scrum", "kanban"]) }), input);
+  const p = parse(z.object({ orgId: id, key: z.string(), name: z.string().trim().min(1, "Name the project.").max(80, "Project names are limited to 80 characters."), kind: z.enum(["scrum", "kanban"]) }), input);
   if (isErr(p)) return p;
   return run((u) => data.createSpace(u, p.orgId, p));
 }
@@ -133,11 +133,11 @@ export async function searchItems(q: string) {
   try { return await data.search(await uid(), q); } catch (e) { return { ok: false, error: (e as Error).message } as const; }
 }
 
-// ---------------- roles and space settings
+// ---------------- roles and project settings
 const spaceRoleSchema = z.enum(["admin", "member", "viewer"]);
 const orgRoleSchema = z.enum(["owner", "admin", "member", "guest"]);
 export async function updateSpaceSettings(spaceId: string, input: { name?: string; access?: "open" | "private"; leadId?: string | null }) {
-  const p = parse(z.object({ name: z.string().max(80, "Space names are limited to 80 characters.").optional(), access: z.enum(["open", "private"]).optional(), leadId: nullableId.optional() }), input);
+  const p = parse(z.object({ name: z.string().max(80, "Project names are limited to 80 characters.").optional(), access: z.enum(["open", "private"]).optional(), leadId: nullableId.optional() }), input);
   if (isErr(p)) return p;
   return run((u) => data.updateSpace(u, spaceId, p));
 }
@@ -185,7 +185,7 @@ export async function addLink(sourceId: string, kind: "blocks" | "relates" | "du
 }
 export async function removeLink(linkId: string) { return run((u) => data.removeLink(u, linkId)); }
 
-// ---------------- space fields and type defaults
+// ---------------- project fields and type defaults
 export async function updateSpaceFields(spaceId: string, input: { fields?: { points?: boolean; labels?: boolean; dueDate?: boolean }; cardFields?: string[] }) {
   const p = parse(z.object({ spaceId: id, fields: z.object({ points: z.boolean().optional(), labels: z.boolean().optional(), dueDate: z.boolean().optional() }).strict().optional(), cardFields: z.array(z.enum(["epic", "labels", "priority", "points", "assignee", "dueDate"])).max(6).optional() }), { spaceId, ...input });
   if (isErr(p)) return p;

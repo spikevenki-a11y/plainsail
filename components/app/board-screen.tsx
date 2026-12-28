@@ -112,7 +112,7 @@ function BoardScreenInner({ view, detail, notFoundKey, me }: { view: BoardView; 
   if (ctx.space.kind === "scrum" && !sprint) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <ScreenHeader crumbs={[{ href: "/spaces", label: "Spaces" }, { href: base, label: ctx.space.name }]} title="Active sprint" />
+        <ScreenHeader crumbs={[{ href: "/projects", label: "Projects" }, { href: base, label: ctx.space.name }]} title="Active sprint" />
         <div className="flex flex-1 items-center justify-center">
           <EmptyState icon={<Rocket />} title="No sprint is running" body="Start a sprint from the backlog and its items line up here, ready to move."
             action={<Link href={`/s/${ctx.space.key}/backlog`} className={buttonStyles({ variant: "primary" })}>Go to the backlog</Link>} />
@@ -125,12 +125,12 @@ function BoardScreenInner({ view, detail, notFoundKey, me }: { view: BoardView; 
     <div className="flex min-h-0 flex-1">
       <div className={cn("flex min-w-0 flex-1 flex-col", selectedKey && "max-md:hidden")}>
         <ScreenHeader
-          crumbs={[{ href: "/spaces", label: "Spaces" }, { href: base, label: ctx.space.name }]}
+          crumbs={[{ href: "/projects", label: "Projects" }, { href: base, label: ctx.space.name }]}
           title={sprint ? sprint.name : "Board"}
           actions={sprint && (
             <>
               {dl != null && <span className={cn("text-sm", dl < 0 ? "text-fg-danger" : "text-fg-muted")}>{dl > 0 ? `${dl} days left` : dl === 0 ? "Ends today" : `${-dl} days past the end date`}</span>}
-              <Tooltip content={ctx.role === "admin" ? "Close the sprint and move open items" : "Only space admins can complete sprints"}>
+              <Tooltip content={ctx.role === "admin" ? "Close the sprint and move open items" : "Only project admins can complete sprints"}>
                 <span><Button disabled={ctx.role !== "admin"} onClick={() => setCompleteOpen(true)}>Complete sprint</Button></span>
               </Tooltip>
             </>
@@ -233,7 +233,7 @@ function DueChip({ date, done }: { date: string; done: boolean }) {
   return <span className={cn("rounded-xs px-1.5 text-xs", overdue ? "bg-danger-subtle text-fg-danger" : "bg-surface-sunken text-fg-muted")}>{overdue ? "Overdue · " : "Due "}{dayFmt.format(new Date(`${date}T00:00:00Z`))}</span>;
 }
 
-/** Which optional fields cards show; set per space in Space settings. */
+/** Which optional fields cards show; set per project in Project settings. */
 const CardFieldsContext = createContext<ReadonlySet<CardField>>(new Set(["epic", "labels", "priority", "points", "assignee"]));
 function CardBody({ item, done }: { item: ItemView; done: boolean }) {
   const f = useContext(CardFieldsContext);

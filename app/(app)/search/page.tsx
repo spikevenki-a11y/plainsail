@@ -35,7 +35,7 @@ async function Results({ searchParams }: Props) {
       <SearchForm q={q} error={r && !r.ok ? r.error : undefined} />
       {r?.ok && <div className="mt-3"><SaveFilterButton query={q} /></div>}
       <div className="mt-4">
-        {!r ? <EmptyState icon={<Search />} title="Search across all your spaces" body="Type words to match summaries, or narrow down with fields like status:done or assignee:me." />
+        {!r ? <EmptyState icon={<Search />} title="Search across all your projects" body="Type words to match summaries, or narrow down with fields like status:done or assignee:me." />
           : !r.ok ? null
           : r.data.items.length === 0 ? <EmptyState icon={<SearchX />} title="No matching items" body="Try fewer words, or remove a field filter." />
           : <>

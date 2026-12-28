@@ -47,13 +47,13 @@ const nav = [
 
 export function Sidebar({ active = "Board", collapsed }: { active?: string; collapsed?: boolean }) {
   return (
-    <nav aria-label="Space" className={cn("flex shrink-0 flex-col border-r border-border bg-surface", collapsed ? "w-sidebar-collapsed" : "w-sidebar-width")}>
+    <nav aria-label="Project" className={cn("flex shrink-0 flex-col border-r border-border bg-surface", collapsed ? "w-sidebar-collapsed" : "w-sidebar-width")}>
       <div className="flex items-center gap-2 px-3 py-3">
         <span className="flex size-8 items-center justify-center rounded-sm bg-info-subtle font-mono text-xs font-semibold text-fg-info" aria-hidden>WEB</span>
         {!collapsed && (
           <div className="min-w-0 flex-1">
             <p className="truncate font-semibold">Website</p>
-            <p className="truncate text-sm text-fg-muted">Scrum space</p>
+            <p className="truncate text-sm text-fg-muted">Scrum project</p>
           </div>
         )}
         {!collapsed && <IconButton label="Collapse sidebar" icon={<PanelLeftClose />} size="sm" />}
@@ -86,7 +86,7 @@ export function Sidebar({ active = "Board", collapsed }: { active?: string; coll
         </>
       )}
       <a href="#" className="mx-2 mb-3 mt-auto flex h-8 items-center gap-2.5 rounded-sm px-2 text-base text-fg-muted hover:bg-surface-hover">
-        <Settings className="size-4" aria-hidden /> {!collapsed && "Space settings"}
+        <Settings className="size-4" aria-hidden /> {!collapsed && "Project settings"}
       </a>
     </nav>
   );

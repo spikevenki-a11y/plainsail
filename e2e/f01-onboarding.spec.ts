@@ -6,9 +6,9 @@ test.describe("F01 new team gets started", () => {
     await page.waitForURL(/onboarding/);
     await a11y("S02 onboarding");
     await page.getByLabel("Team name").fill("Delgado Design");
-    await page.getByLabel("First space").fill("Client Projects");
+    await page.getByLabel("First project").fill("Client Projects");
     await expect(page.getByLabel("Key")).toHaveValue("CP");
-    await page.getByRole("button", { name: "Create team and space" }).click();
+    await page.getByRole("button", { name: "Create team and project" }).click();
     await page.waitForURL(/\/s\/CP\/backlog/);
     await expect(page.getByText("The backlog is empty")).toBeVisible();
     await a11y("S07 empty backlog");
@@ -18,12 +18,12 @@ test.describe("F01 new team gets started", () => {
     await signUpNew(page, "Zoë Ñúñez", `${unique("zoe")}@example.test`);
     await page.waitForURL(/onboarding/);
     await page.getByLabel("Team name").fill("Café Équipe 🚀");
-    await page.getByLabel("First space").fill("Données Clients");
+    await page.getByLabel("First project").fill("Données Clients");
     const key = await page.getByLabel("Key").inputValue();
     expect(key).toMatch(/^[A-Z][A-Z0-9]{1,9}$/);
-    await page.getByRole("button", { name: "Create team and space" }).click();
+    await page.getByRole("button", { name: "Create team and project" }).click();
     await page.waitForURL(/\/backlog/);
-    await expect(page.getByRole("navigation", { name: /Données Clients space/ })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: /Données Clients project/ })).toBeVisible();
     const [org] = await db()`select name from orgs where name = ${"Café Équipe 🚀"}`;
     expect(org?.name).toBe("Café Équipe 🚀");
   });
@@ -39,10 +39,10 @@ test.describe("F01 new team gets started", () => {
     await signUpNew(page, "Key Tester", `${unique("key")}@example.test`);
     await page.waitForURL(/onboarding/);
     await page.getByLabel("Team name").fill("Keys");
-    await page.getByLabel("First space").fill("Things");
+    await page.getByLabel("First project").fill("Things");
     await page.getByLabel("Key").fill("1AB");
     await expect(page.getByText("Use 2–10 letters or digits, starting with a letter.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Create team and space" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Create team and project" })).toBeDisabled();
   });
 
   test("F01-E4 double click on submit creates one team", async ({ page }) => {
@@ -50,8 +50,8 @@ test.describe("F01 new team gets started", () => {
     await signUpNew(page, "Double Click", `${unique("dbl")}@example.test`);
     await page.waitForURL(/onboarding/);
     await page.getByLabel("Team name").fill(team);
-    await page.getByLabel("First space").fill("Double");
-    await page.getByRole("button", { name: "Create team and space" }).dblclick();
+    await page.getByLabel("First project").fill("Double");
+    await page.getByRole("button", { name: "Create team and project" }).dblclick();
     await page.waitForURL(/\/backlog/);
     const [{ n }] = await db()`select count(*)::int as n from orgs where name = ${team}`;
     expect(n).toBe(1);
@@ -63,7 +63,7 @@ test.describe("F01 new team gets started", () => {
     await page.waitForURL(/onboarding/);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
-    await expect(page.getByRole("button", { name: "Create team and space" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create team and project" })).toBeVisible();
   });
 
   test("F01-E6 keyboard only", async ({ page }) => {

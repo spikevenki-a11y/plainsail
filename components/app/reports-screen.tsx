@@ -46,9 +46,9 @@ export function ReportsScreen({ report }: { report: SprintReport }) {
   const router = useRouter();
   const { ctx, sprint } = report;
   const base = `/s/${ctx.space.key}`;
-  const crumbs = [{ href: "/spaces", label: "Spaces" }, { href: base, label: ctx.space.name }];
+  const crumbs = [{ href: "/projects", label: "Projects" }, { href: base, label: ctx.space.name }];
   if (ctx.space.kind !== "scrum")
-    return <div className="flex flex-1 flex-col"><ScreenHeader crumbs={crumbs} title="Reports" /><div className="flex flex-1 items-center justify-center"><EmptyState icon={<BarChart3 />} title="Sprint reports are for scrum spaces" body="This is a kanban space, so there are no sprints to report on." /></div></div>;
+    return <div className="flex flex-1 flex-col"><ScreenHeader crumbs={crumbs} title="Reports" /><div className="flex flex-1 items-center justify-center"><EmptyState icon={<BarChart3 />} title="Sprint reports are for scrum projects" body="This is a kanban project, so there are no sprints to report on." /></div></div>;
   if (!sprint)
     return <div className="flex flex-1 flex-col"><ScreenHeader crumbs={crumbs} title="Reports" /><div className="flex flex-1 items-center justify-center"><EmptyState icon={<Rocket />} title="No sprint has started yet" body="Reports appear once a sprint is running. Start one from the backlog." action={<Link href={`${base}/backlog`} className={buttonStyles({ variant: "primary" })}>Go to the backlog</Link>} /></div></div>;
 

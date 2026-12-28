@@ -45,7 +45,7 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
   const summaryRef = useRef<HTMLInputElement>(null);
   const [template, setTemplate] = useState("");
 
-  // when the dialog opens, default to the space in the URL
+  // when the dialog opens, default to the project in the URL
   const pathname = usePathname();
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -54,10 +54,10 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
     const m = pathname.match(/^\/s\/([^/]+)/);
     if (open && m && targets.some((x) => x.key === m[1].toUpperCase())) chooseSpace(m[1].toUpperCase());
   }
-  // another space has other people, so an assignee picked for the old one doesn't carry over
+  // another project has other people, so an assignee picked for the old one doesn't carry over
   function chooseSpace(k: string) { setSpaceKey(k); setTypeId(""); setEpic(NONE); setSprint(NONE); setTouched((x) => ({ ...x, assignee: false })); }
   const effectiveType = creatable.some((x) => x.id === typeId) ? typeId : creatable.find((x) => x.name === "Task")?.id ?? creatable[0]?.id ?? "";
-  // start each type from its defaults (set in Space settings); the person can still change anything
+  // start each type from its defaults (set in Project settings); the person can still change anything
   const [prefilled, setPrefilled] = useState("");
   const prefillKey = `${t?.key}:${effectiveType}:${open}`;
   if (t && open && prefilled !== prefillKey) {
@@ -75,7 +75,7 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
   if (!t) {
     return (
       <Modal open={open} onOpenChange={onOpenChange} title="Create work item" size="sm">
-        <p className="text-fg-muted">You don’t have a space you can add to yet. Create a space first, or ask an admin for access.</p>
+        <p className="text-fg-muted">You don’t have a project you can add to yet. Create a project first, or ask an admin for access.</p>
       </Modal>
     );
   }
@@ -116,8 +116,8 @@ export function CreateItemModal({ open, onOpenChange, targets, defaultSpaceKey }
     >
       <form id="create-item" onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Space" required>{(p) => (
-            <Select id={p.id} label="Space" value={t.key} onValueChange={chooseSpace} options={targets.map((x) => ({ value: x.key, label: `${x.name} (${x.key})` }))} />
+          <Field label="Project" required>{(p) => (
+            <Select id={p.id} label="Project" value={t.key} onValueChange={chooseSpace} options={targets.map((x) => ({ value: x.key, label: `${x.name} (${x.key})` }))} />
           )}</Field>
           <Field label="Work type" required>{(p) => (
             <Select id={p.id} label="Work type" value={effectiveType} onValueChange={setTypeId} options={creatable.map((x) => ({ value: x.id, label: x.name, icon: <WorkTypeIcon type={x.icon} /> }))} />

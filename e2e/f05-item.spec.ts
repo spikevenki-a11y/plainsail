@@ -186,15 +186,15 @@ test.describe("F05 update an item", () => {
     await page.goto("/browse/WEB-7");
     await expect(page.getByRole("combobox", { name: "Status" })).toBeDisabled();
     await expect(page.getByLabel("Add a comment")).toHaveCount(0);
-    await expect(page.getByText("You have view-only access to this space.")).toBeVisible();
+    await expect(page.getByText("You have view-only access to this project.")).toBeVisible();
   });
 
   test("F05-N3 another team can't open an Acme item", async ({ page }) => {
     await signUpNew(page, "Outsider", `${unique("out")}@other.test`);
     await page.waitForURL(/onboarding/);
     await page.getByLabel("Team name").fill("Other Co");
-    await page.getByLabel("First space").fill("Elsewhere");
-    await page.getByRole("button", { name: "Create team and space" }).click();
+    await page.getByLabel("First project").fill("Elsewhere");
+    await page.getByRole("button", { name: "Create team and project" }).click();
     await page.waitForURL(/\/backlog/);
     await page.goto("/browse/WEB-4");
     await expect(page.getByText("WEB-4 doesn't exist")).toBeVisible();
