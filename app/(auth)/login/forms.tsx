@@ -45,7 +45,7 @@ export function SupabaseLogin({ next }: { next?: string }) {
   );
 }
 
-type Demo = { id: string; displayName: string; role: string | null };
+type Demo = { id: string; displayName: string; email: string; role: string | null };
 const roleText: Record<string, string> = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest · view only on Website" };
 
 /** DEV_LOGIN=1 only: pick a seeded person, or make a throwaway account. */
@@ -55,13 +55,14 @@ export function DevLogin({ demo, next }: { demo: Demo[]; next?: string }) {
   const [upState, upAction, upPending] = useActionState(devSignUp, null);
   const [pending, start] = useTransition();
   const [which, setWhich] = useState<string>();
+  const [email, setEmail] = useState("");
   return (
     <div className="mt-6">
       <Notice tone="info">Local demo mode: no passwords. Real sign-in turns on when Supabase is configured.</Notice>
       {mode === "in" ? (
         <form action={inAction} className="mt-4 flex flex-col gap-4">
           <input type="hidden" name="next" value={next ?? ""} />
-          <Field label="Work email" error={inState && !inState.ok ? inState.error : undefined}>{(p) => <Input {...p} name="email" type="email" required inputSize="lg" placeholder="you@company.com" />}</Field>
+          <Field label="Work email" error={inState && !inState.ok ? inState.error : undefined}>{(p) => <Input {...p} name="email" type="email" required inputSize="lg" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
           <Button type="submit" variant="primary" size="lg" loading={inPending}>Continue</Button>
         </form>
       ) : (
@@ -80,13 +81,14 @@ export function DevLogin({ demo, next }: { demo: Demo[]; next?: string }) {
           <h2 id="demo-h" className="text-sm font-semibold text-fg-muted">Or try the demo team as</h2>
           <ul className="mt-2 flex flex-col gap-1">
             {demo.map((u) => (
-              <li key={u.id}>
+              <li key={u.id} className="flex items-center gap-2">
                 <button type="button" disabled={pending} onClick={() => { setWhich(u.id); start(async () => { await devSignInAs(u.id); }); }}
-                  className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-hover disabled:opacity-60">
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-hover disabled:opacity-60">
                   <Avatar name={u.displayName} size={32} />
                   <span className="min-w-0 flex-1"><span className="block font-medium">{u.displayName}</span><span className="block text-sm text-fg-muted">{u.role ? roleText[u.role] : "No team yet"}</span></span>
                   {pending && which === u.id && <span className="text-sm text-fg-muted">Signing in…</span>}
                 </button>
+                <Button type="button" aria-label={`Fill ${u.email}`} disabled={pending} onClick={() => { setMode("in"); setEmail(u.email); }}>Fill</Button>
               </li>
             ))}
           </ul>
