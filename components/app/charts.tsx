@@ -1,5 +1,6 @@
 "use client";
 import { useId, useRef, useState } from "react";
+import { dayLabel } from "@/lib/dates";
 
 /*
  * Small SVG charts following the dataviz rules: one y-axis, recessive 1px solid grid, 2px lines,
@@ -53,8 +54,6 @@ function TableToggle({ caption, head, rows }: { caption: string; head: string[];
     </div>
   );
 }
-const shortDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-
 /** Burndown: remaining points per day, with the straight ideal line as a guide. */
 export function BurndownChart({ data, title }: { data: { day: string; remaining: number | null; ideal: number }[]; title: string }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -67,7 +66,7 @@ export function BurndownChart({ data, title }: { data: { day: string; remaining:
   const ideal = data.length ? `M${x(0)},${y(data[0].ideal)} L${x(data.length - 1)},${y(0)}` : "";
   const lastReal = real.at(-1);
   const labelEvery = Math.max(1, Math.ceil(data.length / 7));
-  const summary = lastReal ? `${title}: ${fmt(lastReal.remaining)} points remaining on ${shortDay(lastReal.day)}, ideal ${fmt(lastReal.ideal)}.` : `${title}: no data yet.`;
+  const summary = lastReal ? `${title}: ${fmt(lastReal.remaining)} points remaining on ${dayLabel(lastReal.day)}, ideal ${fmt(lastReal.ideal)}.` : `${title}: no data yet.`;
   const pick = (clientX: number) => {
     const r = svgRef.current!.getBoundingClientRect();
     const px = ((clientX - r.left) / r.width) * W;
@@ -92,7 +91,7 @@ export function BurndownChart({ data, title }: { data: { day: string; remaining:
             </g>
           ))}
           {data.map((d, i) => (i % labelEvery === 0 || i === data.length - 1) && (
-            <text key={d.day} x={x(i)} y={H - 10} textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"} className="fill-fg-muted text-[11px]">{shortDay(d.day)}</text>
+            <text key={d.day} x={x(i)} y={H - 10} textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"} className="fill-fg-muted text-[11px]">{dayLabel(d.day)}</text>
           ))}
           <path d={ideal} fill="none" stroke="var(--c-text-subtle)" strokeWidth="1.5" strokeDasharray="4 3" />
           <path d={path} fill="none" stroke="var(--c-chart-1)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
@@ -107,14 +106,14 @@ export function BurndownChart({ data, title }: { data: { day: string; remaining:
         </svg>
         {h && (
           <Tip x={x(hover!)} y={y(h.remaining ?? h.ideal)}>
-            <p className="font-semibold">{shortDay(h.day)}</p>
+            <p className="font-semibold">{dayLabel(h.day)}</p>
             <p>{h.remaining == null ? "Not reached yet" : `${fmt(h.remaining)} points remaining`}</p>
             <p className="text-fg-muted">Ideal: {fmt(h.ideal)}</p>
           </Tip>
         )}
       </div></div>
       <figcaption className="sr-only">{summary} Use the arrow keys on the chart to read each day.</figcaption>
-      <TableToggle caption={title} head={["Day", "Remaining points", "Ideal"]} rows={data.map((d) => [shortDay(d.day), d.remaining == null ? "–" : fmt(d.remaining), fmt(d.ideal)])} />
+      <TableToggle caption={title} head={["Day", "Remaining points", "Ideal"]} rows={data.map((d) => [dayLabel(d.day), d.remaining == null ? "–" : fmt(d.remaining), fmt(d.ideal)])} />
     </figure>
   );
 }

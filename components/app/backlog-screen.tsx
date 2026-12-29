@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { ScreenHeader, FilterBar, matches, ItemPanelSlot, StartSprintModal, CompleteSprintModal, EditSprintModal, noFilters, type Filters } from "./screen-bits";
 import { createSprint, createWorkItem, deleteSprint, rankItems } from "@/lib/client-actions";
 import { daysLeft, shortDate } from "@/lib/format";
+import { useTimeZone } from "@/components/ui/time";
 import type { BacklogView, ItemDetail, ItemView, Sprint } from "@/lib/data/types";
 
 const BACKLOG = "backlog";
@@ -24,6 +25,7 @@ type Lists = Record<string, string[]>;
 export function BacklogScreen({ view, detail, notFoundKey, me }: { view: BacklogView; detail: ItemDetail | null; notFoundKey?: string; me: string }) {
   const { ctx } = view;
   const toast = useToast();
+  const tz = useTimeZone();
   const [, start] = useTransition();
   const canWrite = ctx.role !== "viewer";
   const isAdmin = ctx.role === "admin";
@@ -162,7 +164,7 @@ export function BacklogScreen({ view, detail, notFoundKey, me }: { view: Backlog
                     const dl = daysLeft(s.endAt);
                     return (
                       <Container key={s.id} id={s.id} title={s.name} tone="sprint"
-                        meta={s.state === "active" ? `${shortDate(s.startAt)} – ${shortDate(s.endAt)}${dl != null ? ` · ${dl > 0 ? `${dl} days left` : dl === 0 ? "ends today" : `${-dl} days over`}` : ""}` : s.goal ? undefined : "Not started"}
+                        meta={s.state === "active" ? `${shortDate(s.startAt, tz)} – ${shortDate(s.endAt, tz)}${dl != null ? ` · ${dl > 0 ? `${dl} days left` : dl === 0 ? "ends today" : `${-dl} days over`}` : ""}` : s.goal ? undefined : "Not started"}
                         goal={s.goal} ids={ids} visible={visible} byId={byId} points={p} filtering={filtering}
                         canWrite={canWrite} selectedKey={selectedKey} base={base} targets={sprintTargets} onMove={moveTo}
                         onCreate={(summary) => createWorkItem({ spaceId: ctx.space.id, summary, sprintId: s.id, afterId: ids.at(-1) ?? null, position: ids.length ? undefined : "bottom" })}

@@ -5,11 +5,11 @@ import { BarChart3, Rocket } from "lucide-react";
 import { EmptyState, StatusLozenge, WorkTypeIcon } from "@/components/ui/display";
 import { buttonStyles } from "@/components/ui/button";
 import { Select } from "@/components/ui/overlays";
+import { useTimeZone } from "@/components/ui/time";
+import { mediumDate } from "@/lib/format";
 import { ScreenHeader } from "./screen-bits";
 import { BurndownChart, VelocityChart } from "./charts";
 import type { ReportItem, SprintReport } from "@/lib/data/pg";
-
-const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -44,6 +44,7 @@ function ItemTable({ title, items, empty, base }: { title: string; items: Report
 
 export function ReportsScreen({ report }: { report: SprintReport }) {
   const router = useRouter();
+  const tz = useTimeZone();
   const { ctx, sprint } = report;
   const base = `/s/${ctx.space.key}`;
   const crumbs = [{ href: "/projects", label: "Projects" }, { href: base, label: ctx.space.name }];
@@ -61,7 +62,7 @@ export function ReportsScreen({ report }: { report: SprintReport }) {
       <div className="flex flex-col gap-8 px-4 py-6 sm:px-6">
         <div>
           <h2 className="text-md font-semibold">{sprint.name}</h2>
-          <p className="text-fg-muted">{date(sprint.startAt)} – {date(sprint.completedAt ?? sprint.endAt)}{sprint.state === "active" ? " · running" : " · finished"}{sprint.goal ? ` · Goal: ${sprint.goal}` : ""}</p>
+          <p className="text-fg-muted">{mediumDate(sprint.startAt, tz)} – {mediumDate(sprint.completedAt ?? sprint.endAt, tz)}{sprint.state === "active" ? " · running" : " · finished"}{sprint.goal ? ` · Goal: ${sprint.goal}` : ""}</p>
           <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Tile label="Committed at start" value={`${report.committedPoints} pts`} />
             <Tile label={sprint.state === "active" ? "Done so far" : "Completed"} value={`${report.completedPoints} pts`} sub={doneShare != null ? `${doneShare}% of the commitment` : undefined} />

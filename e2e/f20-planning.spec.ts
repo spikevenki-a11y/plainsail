@@ -82,15 +82,22 @@ test.describe("F20 summary, calendar and timeline (S03b, S15, S14)", () => {
   });
 
   test("F20-N1 viewers can look but not plan", async ({ page }) => {
-    await setDates(1, day(0), day(10));
-    await signInAs(page, "Kenji Mori");
-    await page.goto("/s/WEB/timeline");
-    await expect(page.getByRole("button", { name: /^WEB-1,/ })).toBeDisabled();
-    await expect(page.getByRole("button", { name: /Set dates/ })).toHaveCount(0);
-    await page.goto("/s/WEB/settings/workflow");
-    await expect(page.getByText("Only project admins can change these settings.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add status" })).toHaveCount(0);
-    await setDates(1, null, null);
+    // make Sam a viewer of WEB for this test (F13 removes Kenji, the seeded viewer, from the team)
+    const sql = db();
+    const [ids] = await sql`select (select id from profiles where email = 'sam@acme.test') as u, (select id from spaces where key = 'WEB') as s`;
+    const [prev] = await sql`select role from space_members where user_id = ${ids.u} and space_id = ${ids.s}`;
+    await sql`insert into space_members (space_id, user_id, role) values (${ids.s}, ${ids.u}, 'viewer') on conflict (space_id, user_id) do update set role = 'viewer'`;
+    const restore = () => prev ? sql`update space_members set role = ${prev.role} where user_id = ${ids.u} and space_id = ${ids.s}` : sql`delete from space_members where user_id = ${ids.u} and space_id = ${ids.s}`;
+    try {
+      await setDates(1, day(0), day(10));
+      await signInAs(page, "Sam Okafor");
+      await page.goto("/s/WEB/timeline");
+      await expect(page.getByRole("button", { name: /^WEB-1,/ })).toBeDisabled();
+      await expect(page.getByRole("button", { name: /Set dates/ })).toHaveCount(0);
+      await page.goto("/s/WEB/settings/workflow");
+      await expect(page.getByText("Only project admins can change these settings.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Add status" })).toHaveCount(0);
+    } finally { await restore(); await setDates(1, null, null); }
   });
 });
 

@@ -1,4 +1,4 @@
-import { test, expect, signInAs } from "./fixtures";
+import { test, expect, signInAs, db } from "./fixtures";
 
 test.describe("F14 reports (S16)", () => {
   test("F14-H1 running sprint: tiles, burndown, report lists, velocity", async ({ page, a11y }) => {
@@ -44,3 +44,20 @@ test.describe("F14 reports (S16)", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 });
+
+// The guard fixture fails these on a hydration error (React #418), which is what mismatched dates cause.
+for (const [locale, timezoneId] of [["en-IN", "Pacific/Auckland"], ["de-DE", "America/Los_Angeles"]]) {
+  test.describe(`F14 dates for a ${locale} browser in ${timezoneId}`, () => {
+    test.use({ locale, timezoneId });
+    test("F14-H4 backlog and reports show sprint dates in the browser's time zone", async ({ page }) => {
+      const [s] = await db()<{ start_at: Date; end_at: Date }[]>`select s.start_at, s.end_at from sprints s where s.name = 'WEB Sprint 2'`;
+      const day = (d: Date, year?: "numeric") => d.toLocaleDateString("en", { day: "numeric", month: "short", year, timeZone: timezoneId });
+      await signInAs(page, "Priya Raman");
+      await page.goto("/s/WEB/reports");
+      await expect(page.getByText(`${day(s.start_at, "numeric")} – ${day(s.end_at, "numeric")} · running`)).toBeVisible();
+      await page.goto("/s/WEB/backlog");
+      await expect(page.getByText(`${day(s.start_at)} – ${day(s.end_at)}`)).toBeVisible();
+      await page.waitForLoadState("networkidle");
+    });
+  });
+}
