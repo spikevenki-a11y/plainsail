@@ -1,4 +1,15 @@
-import { ComingSoon } from "@/components/app/coming-soon";
-export default function Page() {
-  return <ComingSoon id="S18" title="Workflow" body="Add your own statuses and decide which moves between them are allowed." />;
+import { Suspense } from "react";
+import { notFound } from "next/navigation";
+import * as data from "@/lib/data";
+import { requireMember } from "@/lib/session";
+import { PageSkeleton } from "@/components/app/skeletons";
+import { WorkflowSettings } from "@/components/app/workflow-settings";
+
+type Props = { params: Promise<{ key: string }> };
+export default function Page(props: Props) { return <Suspense fallback={<PageSkeleton />}><Workflow {...props} /></Suspense>; }
+async function Workflow({ params }: Props) {
+  const [{ key }, { user }] = await Promise.all([params, requireMember()]);
+  const v = await data.getWorkflow(user.id, key);
+  if (typeof v === "string") notFound();
+  return <WorkflowSettings {...v} />;
 }

@@ -1,9 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Lock, Globe, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Avatar, Badge } from "@/components/ui/display";
-import { Button, IconButton } from "@/components/ui/button";
+import { Button, IconButton, buttonStyles } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Select } from "@/components/ui/overlays";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
@@ -75,6 +76,15 @@ export function SpaceSettings({ ctx, people, me }: { ctx: SpaceContext; people: 
               ))}
             </div>
           </fieldset>
+        </section>
+
+        <section aria-labelledby="flow-h" className="rounded-md border border-border p-5">
+          <h2 id="flow-h" className="font-semibold">Board and workflow</h2>
+          <p className="mt-1 text-sm text-fg-muted">Choose the statuses work goes through, and the columns that show them.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link href={`${base}/settings/workflow`} className={buttonStyles()}>Workflow</Link>
+            <Link href={`${base}/board/settings`} className={buttonStyles()}>Board settings</Link>
+          </div>
         </section>
 
         <SpaceFieldsSettings ctx={ctx} people={people.filter((p) => p.spaceRole === "admin" || p.spaceRole === "member").map((p) => ({ id: p.id, displayName: p.displayName }))} />

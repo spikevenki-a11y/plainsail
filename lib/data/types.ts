@@ -64,7 +64,12 @@ export type ItemView = WorkItem & {
 export type SpaceContext = {
   space: Space; org: Org; role: SpaceRole; types: WorkType[]; statuses: Status[];
   board: Board; columns: BoardColumn[]; people: User[];
+  /** Allowed status moves; only applies when space.enforceTransitions is on. from null = from any status. */
+  transitions: Transition[];
 };
+export type Transition = { from: string | null; to: string };
+export const moveAllowed = (ctx: { space: Pick<Space, "enforceTransitions">; transitions: Transition[] }, from: string, to: string) =>
+  from === to || !ctx.space.enforceTransitions || ctx.transitions.some((t) => t.to === to && (t.from === null || t.from === from));
 export type BacklogView = {
   ctx: SpaceContext;
   sprints: (Sprint & { items: ItemView[] })[]; // active first, then future by position

@@ -127,12 +127,15 @@ function BoardScreenInner({ view, detail, notFoundKey, me }: { view: BoardView; 
         <ScreenHeader
           crumbs={[{ href: "/projects", label: "Projects" }, { href: base, label: ctx.space.name }]}
           title={sprint ? sprint.name : "Board"}
-          actions={sprint && (
+          actions={(
             <>
+              {ctx.role === "admin" && <Link href={`${base}/settings`} className={buttonStyles({ variant: "ghost" })}>Board settings</Link>}
+              {sprint && <>
               {dl != null && <span className={cn("text-sm", dl < 0 ? "text-fg-danger" : "text-fg-muted")}>{dl > 0 ? `${dl} days left` : dl === 0 ? "Ends today" : `${-dl} days past the end date`}</span>}
               <Tooltip content={ctx.role === "admin" ? "Close the sprint and move open items" : "Only project admins can complete sprints"}>
                 <span><Button disabled={ctx.role !== "admin"} onClick={() => setCompleteOpen(true)}>Complete sprint</Button></span>
               </Tooltip>
+              </>}
             </>
           )}
         >
@@ -147,7 +150,7 @@ function BoardScreenInner({ view, detail, notFoundKey, me }: { view: BoardView; 
             {ctx.columns.map((c, ci) => (
               <Column key={c.id} id={c.id} name={c.name} wipMax={c.wipMax} ids={cols[c.id] ?? []} visible={visible} byId={byId} filtering={filtering}
                 canWrite={canWrite} selectedKey={selectedKey} base={base} columns={ctx.columns.map((x) => ({ id: x.id, name: x.name }))} onMoveTo={moveToColumn}
-                onCreate={ci === 0 && canWrite ? (summary) => createWorkItem({ spaceId: ctx.space.id, summary, statusId: c.statusIds[0], sprintId: sprint?.id ?? null, position: "bottom" }) : undefined} />
+                onCreate={ci === 0 && canWrite && c.statusIds.length > 0 ? (summary) => createWorkItem({ spaceId: ctx.space.id, summary, statusId: c.statusIds[0], sprintId: sprint?.id ?? null, position: "bottom" }) : undefined} />
             ))}
           </div>
           <DragOverlay>{activeId && byId.get(activeId) ? <Card item={byId.get(activeId)!} dragging /> : null}</DragOverlay>

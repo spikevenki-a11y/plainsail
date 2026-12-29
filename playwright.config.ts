@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 // Load .env.local for the DB helper and the server (Node 22+)
 try { process.loadEnvFile(".env.local"); } catch {}
-const PORT = 3100;
+const PORT = Number(process.env.E2E_PORT ?? 3100); // set it, with its own DATABASE_URL, to run parts side by side
 
 export default defineConfig({
   testDir: "e2e",

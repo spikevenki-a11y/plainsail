@@ -1,7 +1,7 @@
 import { test, expect, signInAs } from "./fixtures";
 
 // A11Y-1: axe on every built screen, desktop and phone.
-const routes = ["/", "/projects", "/s/WEB/backlog", "/s/WEB/board", "/s/WEB/list", "/s/WEB/backlog?item=WEB-4", "/browse/WEB-7", "/search?q=checkout", "/admin/people", "/account", "/admin/billing", "/s/OPS/backlog", "/s/MOB/board", "/projects?new=1", "/s/WEB/timeline"];
+const routes = ["/", "/projects", "/s/WEB/backlog", "/s/WEB/board", "/s/WEB/list", "/s/WEB/backlog?item=WEB-4", "/browse/WEB-7", "/search?q=checkout", "/admin/people", "/account", "/admin/billing", "/s/OPS/backlog", "/s/MOB/board", "/projects?new=1", "/s/WEB/timeline", "/s/WEB/summary", "/s/WEB/calendar", "/s/WEB/settings/workflow", "/s/WEB/board/settings"];
 
 for (const width of [1440, 390]) {
   test.describe(`A11Y-1 at ${width}px`, () => {
@@ -12,6 +12,7 @@ for (const width of [1440, 390]) {
       for (const r of ["/login", "/legal/privacy", "/nope"]) { await page.goto(r); await a11y(`${r} @${width}`); }
     });
     test("app screens", async ({ page, a11y }) => {
+      test.setTimeout(150_000); // every screen, one after another
       await signInAs(page, "Priya Raman");
       for (const r of routes) {
         await page.goto(r);

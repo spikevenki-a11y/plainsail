@@ -96,7 +96,7 @@ const patchSchema = z.object({
   summary: z.string().max(255).optional(), description: z.string().max(20000).optional(), statusId: id.optional(), typeId: id.optional(),
   parentId: nullableId.optional(), sprintId: nullableId.optional(), assigneeId: nullableId.optional(), priority: z.number().int().min(1).max(5).optional(),
   points: z.number({ message: "Points must be a number." }).min(0, "Points can't be negative.").max(100, "Points must be 100 or less.").nullable().optional(),
-  startDate: z.string().nullable().optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-12-31.").nullable().optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-12-31.").nullable().optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-12-31.").nullable().optional(),
   labels: z.array(z.string().trim().min(1).max(40)).max(20).optional(), flagged: z.boolean().optional(),
   descriptionDoc: z.unknown().optional(), // validated against lib/rich-text in the data layer
 }).strict();
@@ -196,4 +196,59 @@ export async function setTypeDefaults(typeId: string, d: { assignee?: string | n
   if (isErr(p)) return p;
   const { typeId: _t, ...rest } = p; void _t;
   return run((u) => data.setTypeDefaults(u, typeId, rest as Parameters<typeof data.setTypeDefaults>[2]));
+}
+
+// ---------------- workflow and board settings
+const category = z.enum(["todo", "in_progress", "done"]);
+const shortName = (what: string) => z.string().trim().min(1, `Name the ${what}.`).max(40, "Names here are limited to 40 characters.");
+export async function addStatus(spaceId: string, input: { name: string; category: "todo" | "in_progress" | "done" }) {
+  const p = parse(z.object({ spaceId: id, name: shortName("status"), category }), { spaceId, ...input });
+  if (isErr(p)) return p;
+  return run((u) => data.addStatus(u, spaceId, p));
+}
+export async function updateStatus(statusId: string, patch: { name?: string; category?: "todo" | "in_progress" | "done" }) {
+  const p = parse(z.object({ statusId: id, name: shortName("status").optional(), category: category.optional() }), { statusId, ...patch });
+  if (isErr(p)) return p;
+  return run((u) => data.updateStatus(u, statusId, { name: p.name, category: p.category }));
+}
+export async function deleteStatus(statusId: string, moveTo: string | null) {
+  const p = parse(z.object({ statusId: id, moveTo: nullableId }), { statusId, moveTo });
+  if (isErr(p)) return p;
+  return run((u) => data.deleteStatus(u, p.statusId, p.moveTo));
+}
+export async function reorderStatuses(spaceId: string, ids: string[]) {
+  const p = parse(z.object({ spaceId: id, ids: z.array(id).max(100) }), { spaceId, ids });
+  if (isErr(p)) return p;
+  return run((u) => data.reorderStatuses(u, p.spaceId, p.ids));
+}
+export async function saveTransitions(spaceId: string, enforce: boolean, pairs: [string, string][]) {
+  const p = parse(z.object({ spaceId: id, enforce: z.boolean(), pairs: z.array(z.tuple([id, id])).max(1000) }), { spaceId, enforce, pairs });
+  if (isErr(p)) return p;
+  return run((u) => data.saveTransitions(u, p.spaceId, p.enforce, p.pairs));
+}
+export async function addColumn(spaceId: string, name: string) {
+  const p = parse(z.object({ spaceId: id, name: shortName("column") }), { spaceId, name });
+  if (isErr(p)) return p;
+  return run((u) => data.addColumn(u, p.spaceId, p.name));
+}
+export async function updateColumn(columnId: string, patch: { name?: string; wipMax?: number | null }) {
+  const limit = "Use a whole number from 1 to 999, or leave it empty for no limit.";
+  const p = parse(z.object({ columnId: id, name: shortName("column").optional(), wipMax: z.number({ message: limit }).int(limit).min(1, limit).max(999, limit).nullable().optional() }), { columnId, ...patch });
+  if (isErr(p)) return p;
+  return run((u) => data.updateColumn(u, columnId, { name: p.name, wipMax: p.wipMax }));
+}
+export async function reorderColumns(spaceId: string, ids: string[]) {
+  const p = parse(z.object({ spaceId: id, ids: z.array(id).max(100) }), { spaceId, ids });
+  if (isErr(p)) return p;
+  return run((u) => data.reorderColumns(u, p.spaceId, p.ids));
+}
+export async function deleteColumn(columnId: string) {
+  const p = parse(id, columnId);
+  if (isErr(p)) return p;
+  return run((u) => data.deleteColumn(u, p));
+}
+export async function setStatusColumn(statusId: string, columnId: string | null) {
+  const p = parse(z.object({ statusId: id, columnId: nullableId }), { statusId, columnId });
+  if (isErr(p)) return p;
+  return run((u) => data.setStatusColumn(u, p.statusId, p.columnId));
 }

@@ -14,4 +14,4 @@ await sql.unsafe(`drop database if exists "${name.replace(/"/g, "")}" with (forc
 await sql.unsafe(`create database "${name.replace(/"/g, "")}"`);
 await sql.end();
 execFileSync("node", ["scripts/migrate.mjs", "--local"], { stdio: "inherit" });
-execFileSync("npx", ["tsx", "--conditions=react-server", "scripts/seed.mts"], { stdio: "inherit" });
+execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "--conditions=react-server", "scripts/seed.mts"], { stdio: "inherit" });

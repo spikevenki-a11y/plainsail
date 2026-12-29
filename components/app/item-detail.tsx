@@ -22,7 +22,7 @@ import { Textarea } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { addComment, createWorkItem, deleteWorkItem, restoreWorkItem, toggleWatch, updateWorkItem } from "@/lib/client-actions";
 import { priorityNames } from "@/lib/format";
-import type { ItemDetail } from "@/lib/data/types";
+import { moveAllowed, type ItemDetail } from "@/lib/data/types";
 import { Attachments, LinkedItems } from "./item-extras";
 
 const NONE = "none";
@@ -58,7 +58,8 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
   const show = {
     points: ctx.space.fields.points || item.points != null,
     labels: ctx.space.fields.labels || item.labels.length > 0,
-    dueDate: ctx.space.fields.dueDate || !!item.dueDate,
+    dueDate: ctx.space.fields.dueDate || !!item.dueDate || !!item.startDate,
+    startDate: !!item.startDate || (level === 1 && ctx.space.fields.dueDate), // epics are planned as a date range on the timeline
   };
   // fetch the editor in the background as soon as an item is open, so typing right after
   // "Add a description…" never races the download
@@ -89,7 +90,7 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   });
-  const statusOptions = ctx.statuses.map((s) => ({ value: s.id, label: s.name }));
+  const statusOptions = ctx.statuses.filter((s) => moveAllowed(ctx, item.statusId, s.id)).map((s) => ({ value: s.id, label: s.name }));
   const parentOptions = level === 0
     ? [{ value: NONE, label: "No epic" }, ...detail.epics.map((e) => ({ value: e.id, label: `${e.key} ${e.summary}` }))]
     : null;
@@ -208,6 +209,12 @@ export function ItemDetailView({ detail, variant, closeHref }: { detail: ItemDet
         <dt className="text-fg-muted">Labels</dt>
         <dd><InlineEdit label="Labels" value={item.labels.join(", ")} placeholder="None" readOnly={readOnly}
           onSave={(v) => save({ labels: v.split(",").map((x) => x.trim()).filter(Boolean) }, { throwOnError: true })} /></dd>
+        </>)}
+        {show.startDate && (<>
+        <dt className="text-fg-muted"><label htmlFor={`start-${item.id}`}>Start date</label></dt>
+        <dd><input id={`start-${item.id}`} type="date" disabled={readOnly} defaultValue={item.startDate ?? ""} key={item.startDate}
+          onChange={(e) => set({ startDate: e.target.value || null })}
+          className="h-control-height-sm w-full rounded-sm border border-transparent bg-transparent px-2 hover:border-border-input disabled:text-fg-muted" /></dd>
         </>)}
         {show.dueDate && (<>
         <dt className="text-fg-muted"><label htmlFor={`due-${item.id}`}>Due date</label></dt>

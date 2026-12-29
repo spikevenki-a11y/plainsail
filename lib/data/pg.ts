@@ -2,8 +2,8 @@ import "server-only";
 import { randomBytes, createHash } from "node:crypto";
 import { generateNKeysBetween } from "fractional-indexing";
 import type * as T from "./types";
-import { CARD_FIELDS } from "./types";
-import { asService, asUser, friendly, type Tx } from "./db";
+import { CARD_FIELDS, moveAllowed } from "./types";
+import { asService, asServiceFor, asUser, friendly, type Tx } from "./db";
 import { suggestKey } from "../keys";
 import postgres from "postgres";
 import { isEmptyDoc, parseDoc, textToDoc } from "../rich-text";
@@ -84,7 +84,8 @@ async function ctxFor(tx: Tx, space: T.Space): Promise<T.SpaceContext | null> {
     where om.org_id = ${space.orgId}
       and (om.role <> 'guest' or exists (select 1 from space_members sm where sm.space_id = ${space.id} and sm.user_id = om.user_id))
     order by p.display_name`;
-  return { space, org, role, types, statuses, board, columns, people };
+  const transitions = await tx<T.Transition[]>`select from_status_id as from, to_status_id as to from transitions where space_id = ${space.id}`;
+  return { space, org, role, types, statuses, board, columns, people, transitions };
 }
 
 const spaceCols = (tx: Tx) => tx`s.id, s.org_id, s.key, s.name, s.kind, s.access, s.lead_id, s.next_number, s.enforce_transitions, s.created_at, s.updated_at, s.fields, s.card_fields`;
@@ -142,15 +143,14 @@ export async function getBacklog(uid: string, key: string): Promise<T.BacklogVie
   return asUser(uid, async (tx) => {
     const all = await items(tx, tx`wi.space_id = ${ctx.space.id}`);
     const top = all.filter((i) => i.type.level === 0);
-    const lastCol = new Set(ctx.columns.at(-1)?.statusIds ?? []);
     const sprints = await tx<T.Sprint[]>`
       select id, board_id, name, goal, state, start_at, end_at, completed_at, position from sprints
       where board_id = ${ctx.board.id} and state <> 'closed' order by (state = 'active') desc, position, created_at`;
     return {
       ctx,
       sprints: sprints.map((sp) => ({ ...sp, items: top.filter((i) => i.sprintId === sp.id) })),
-      // backlog = not in a sprint, not done (status not in the last column), not a sub-task
-      backlog: top.filter((i) => !i.sprintId && !lastCol.has(i.statusId)),
+      // backlog = not in a sprint, not done (by status category: columns can be in any order), not a sub-task
+      backlog: top.filter((i) => !i.sprintId && i.status.category !== "done"),
       epics: all.filter((i) => i.type.level === 1),
     };
   });
@@ -446,6 +446,14 @@ async function notify(rows: { userId: string; orgId: string; workItemId: string 
 
 // ---------------------------------------------------------------- work item writes
 async function ranksBetween(tx: Tx, spaceId: string, prev: string | null, next: string | null, n = 1) {
+  // Deleted items keep their rank (they can be restored) but RLS hides them, so look for clashes as the
+  // table owner. Only ranks are read, and the user's role is put back before anything is written.
+  await tx`select set_config('role', 'none', true)`;
+  const keys = await freeRanks(tx, spaceId, prev, next, n);
+  await tx`select set_config('role', 'authenticated', true)`;
+  return keys;
+}
+async function freeRanks(tx: Tx, spaceId: string, prev: string | null, next: string | null, n: number) {
   // Ranks are global per project; the target list may be empty or have other lists' items between its
   // neighbours. If the gap holds an existing rank, narrow to the gap between two adjacent ranks,
   // which is always free.
@@ -472,8 +480,8 @@ export async function createWorkItem(uid: string, input: CreateInput): Promise<T
     if (!rl.ok) return fail("You’re creating items very fast. Wait a moment and try again.");
     const typeId = input.typeId ?? (await tx<{ id: string }[]>`select id from work_types where space_id = ${input.spaceId} and name = 'Task'`)[0]?.id;
     const statusId = input.statusId ?? (await tx<{ id: string }[]>`
-      select cs.status_id as id from boards b join board_columns c on c.board_id = b.id join column_statuses cs on cs.column_id = c.id join statuses s on s.id = cs.status_id
-      where b.space_id = ${input.spaceId} order by c.position, s.position limit 1`)[0]?.id;
+      select s.id from statuses s left join column_statuses cs on cs.status_id = s.id left join board_columns c on c.id = cs.column_id
+      where s.space_id = ${input.spaceId} order by (s.category = 'done'), c.position nulls last, s.position limit 1`)[0]?.id;
     let sprintId = input.sprintId ?? null;
     const [lvl] = await tx<{ level: number; defaults: unknown; fields: T.SpaceFields }[]>`
       select t.level, t.defaults, s.fields from work_types t join spaces s on s.id = t.space_id where t.id = ${typeId} and t.space_id = ${input.spaceId}`;
@@ -514,6 +522,8 @@ export async function updateWorkItem(uid: string, id: string, patch: ItemPatch, 
     [before] = await items(tx, tx`wi.id = ${id}`);
     if (!before) return fail("This item no longer exists.");
     if (!canWrite(await spaceRole(tx, before.spaceId))) return fail("You can view this item but not edit it.");
+    const from = patch.startDate !== undefined ? patch.startDate : before.startDate, to = patch.dueDate !== undefined ? patch.dueDate : before.dueDate;
+    if ((patch.startDate !== undefined || patch.dueDate !== undefined) && from && to && from > to) return fail("The start date has to be on or before the due date.");
     const cols: Record<string, unknown> = {};
     const map: [keyof ItemPatch, string][] = [["summary", "summary"], ["description", "description_text"], ["statusId", "status_id"], ["typeId", "type_id"], ["parentId", "parent_id"],
       ["sprintId", "sprint_id"], ["assigneeId", "assignee_id"], ["priority", "priority"], ["points", "points"], ["startDate", "start_date"], ["dueDate", "due_date"], ["labels", "labels"], ["flagged", "flagged"]];
@@ -563,10 +573,17 @@ export async function moveCard(uid: string, id: string, columnId: string, prevId
   const statuses = await asUser(uid, (tx) => tx<{ statusId: string }[]>`
     select cs.status_id from column_statuses cs join statuses s on s.id = cs.status_id where cs.column_id = ${columnId} order by s.position`);
   if (!statuses.length) return fail("No status is mapped to that column, so items can’t move there.");
+  const { current, rules } = await asUser(uid, async (tx) => ({
+    current: (await tx<{ statusId: string; enforceTransitions: boolean }[]>`select w.status_id, s.enforce_transitions from work_items w join spaces s on s.id = w.space_id where w.id = ${id}`)[0],
+    rules: await tx<T.Transition[]>`select from_status_id as from, to_status_id as to from transitions where space_id = (select space_id from work_items where id = ${id})`,
+  }));
+  const changes = current && !statuses.some((s) => s.statusId === current.statusId);
+  // with restricted moves, use the first status in the column this item may move to
+  const target = changes ? statuses.find((s) => moveAllowed({ space: current, transitions: rules }, current.statusId, s.statusId)) : undefined;
+  if (changes && !target) return fail("The workflow doesn’t allow that move.");
   const r = await rankItems(uid, [id], prevId, nextId);
   if (!r.ok) return r;
-  const current = await asUser(uid, (tx) => tx<{ statusId: string }[]>`select status_id from work_items where id = ${id}`);
-  if (current[0] && !statuses.some((s) => s.statusId === current[0].statusId)) return updateWorkItem(uid, id, { statusId: statuses[0].statusId });
+  if (target) return updateWorkItem(uid, id, { statusId: target.statusId });
   const [v] = await asUser(uid, (tx) => items(tx, tx`wi.id = ${id}`));
   return v ? ok(v) : fail("This item no longer exists.");
 }
@@ -1092,3 +1109,220 @@ export async function deleteAuthUserLocally(uid: string) {
   await asService((tx) => tx`delete from auth.users where id = ${uid}`);
 }
 
+
+// ---------------------------------------------------------------- summary (S03b), timeline (S14)
+export type ActivityEntry = { id: number; field: string; to: string | null; createdAt: string; actor: string | null; itemKey: string; summary: string };
+export async function getSummary(uid: string, key: string) {
+  const v = await listItems(uid, key);
+  if (typeof v === "string") return v;
+  const activity = await asUser(uid, (tx) => tx<ActivityEntry[]>`
+    select e.id::int as id, e.field, case when e.field = 'status' then coalesce(st.name, '(removed)') end as to, e.created_at, a.display_name as actor,
+      s.key || '-' || w.number as item_key, w.summary
+    from item_events e join work_items w on w.id = e.work_item_id and w.deleted_at is null join spaces s on s.id = w.space_id
+    left join profiles a on a.id = e.actor_id left join statuses st on e.field = 'status' and st.id::text = e.to_value
+    where w.space_id = ${v.ctx.space.id} order by e.created_at desc, e.id desc limit 12`);
+  return { ...v, activity };
+}
+
+export type EpicLink = { id: string; sourceId: string; targetId: string };
+/** Epics with their dates, and which epic blocks which. */
+export async function getTimeline(uid: string, key: string) {
+  const ctx = await getSpaceContext(uid, key);
+  if (typeof ctx === "string") return ctx;
+  return asUser(uid, async (tx) => {
+    const epics = await items(tx, tx`wi.space_id = ${ctx.space.id} and wt.level = 1`);
+    const ids = epics.map((e) => e.id);
+    const links = await tx<EpicLink[]>`
+      select id, source_id, target_id from item_links where kind = 'blocks' and source_id = any(${ids}::uuid[]) and target_id = any(${ids}::uuid[])`;
+    return { ctx, epics, links };
+  });
+}
+
+// ---------------------------------------------------------------- workflow (S18) and board settings (S17), project admins only
+const NOT_ADMIN = "Only project admins can change project settings.";
+const MAX_STATUSES = 30, MAX_COLUMNS = 20;
+const sameSet = (a: string[], b: string[]) => a.length === b.length && new Set(a).size === a.length && a.every((x) => b.includes(x));
+
+export async function getWorkflow(uid: string, key: string) {
+  const ctx = await getSpaceContext(uid, key);
+  if (typeof ctx === "string") return ctx;
+  const rows = await asUser(uid, (tx) => tx<{ statusId: string; n: number }[]>`
+    select status_id, count(*)::int as n from work_items where space_id = ${ctx.space.id} and deleted_at is null group by status_id`);
+  return { ctx, counts: Object.fromEntries(rows.map((r) => [r.statusId, r.n])) as Record<string, number> };
+}
+
+async function insertPairs(tx: Tx, spaceId: string, pairs: [string, string][]) {
+  if (!pairs.length) return;
+  await tx`insert into transitions (space_id, from_status_id, to_status_id)
+    select ${spaceId}, x.f, x.t from unnest(${pairs.map((p) => p[0])}::uuid[], ${pairs.map((p) => p[1])}::uuid[]) as x(f, t) on conflict do nothing`;
+}
+
+export async function addStatus(uid: string, spaceId: string, input: { name: string; category: T.StatusCategory }): Promise<T.Result<{ column: string | null }>> {
+  const name = input.name.trim();
+  if (!name) return fail("Name the status.");
+  return guard(() => asUser(uid, async (tx) => {
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail(NOT_ADMIN);
+    const list = await tx<T.Status[]>`select id, name, category, position from statuses where space_id = ${spaceId} order by position`;
+    if (list.length >= MAX_STATUSES) return fail(`A project can have up to ${MAX_STATUSES} statuses.`);
+    if (list.some((s) => s.name.toLowerCase() === name.toLowerCase())) return fail("This project already has a status with that name.");
+    const [{ id }] = await tx<{ id: string }[]>`insert into statuses (space_id, name, category, position) values (${spaceId}, ${name}, ${input.category}, ${list.length}) returning id`;
+    // sits after the last status of its kind
+    const at = list.findLastIndex((s) => s.category === input.category);
+    const order = list.map((s) => s.id); order.splice(at < 0 ? order.length : at + 1, 0, id);
+    for (const [i, x] of order.entries()) await tx`update statuses set position = ${i} where id = ${x}`;
+    // show it on the board straight away, next to statuses of the same kind
+    const [col] = await tx<{ id: string; boardId: string; name: string }[]>`
+      select c.id, c.board_id, c.name from board_columns c join boards b on b.id = c.board_id join column_statuses cs on cs.column_id = c.id join statuses s on s.id = cs.status_id
+      where b.space_id = ${spaceId} and s.category = ${input.category} order by c.position desc limit 1`;
+    if (col) await tx`insert into column_statuses (board_id, column_id, status_id) values (${col.boardId}, ${col.id}, ${id})`;
+    // with restricted moves a new status would be unreachable, so it starts open both ways
+    const [sp] = await tx<{ enforceTransitions: boolean }[]>`select enforce_transitions from spaces where id = ${spaceId}`;
+    if (sp.enforceTransitions) await insertPairs(tx, spaceId, list.flatMap((s): [string, string][] => [[s.id, id], [id, s.id]]));
+    return ok({ column: col?.name ?? null });
+  }));
+}
+
+/** A project always needs somewhere to start work and somewhere to finish it. */
+function missingKind(rest: { category: T.StatusCategory }[]) {
+  if (!rest.some((s) => s.category === "done")) return "Keep at least one status in the Done group, so work can be finished.";
+  if (!rest.some((s) => s.category !== "done")) return "Keep at least one status that isn’t done, so work can be started.";
+  return null;
+}
+
+export async function updateStatus(uid: string, statusId: string, patch: { name?: string; category?: T.StatusCategory }): Promise<T.Result<undefined>> {
+  const name = patch.name?.trim();
+  if (patch.name !== undefined && !name) return fail("Name the status.");
+  return guard(() => asServiceFor(uid, async (tx) => {
+    const [st] = await tx<T.Status[]>`select id, space_id, name, category from statuses where id = ${statusId}`;
+    if (!st) return fail("That status no longer exists.");
+    if ((await spaceRole(tx, st.spaceId)) !== "admin") return fail(NOT_ADMIN);
+    await tx`select 1 from spaces where id = ${st.spaceId} for update`; // one workflow change at a time
+    const others = await tx<T.Status[]>`select id, name, category from statuses where space_id = ${st.spaceId} and id <> ${statusId}`;
+    if (name) {
+      if (others.some((s) => s.name.toLowerCase() === name.toLowerCase())) return fail("This project already has a status with that name.");
+      await tx`update statuses set name = ${name} where id = ${statusId}`;
+    }
+    if (patch.category && patch.category !== st.category) {
+      const missing = missingKind([...others, { category: patch.category }]);
+      if (missing) return fail(missing);
+      await tx`update statuses set category = ${patch.category} where id = ${statusId}`;
+      // the item trigger works out "resolved" from the category, so let it run again
+      await tx`update work_items set status_id = status_id where status_id = ${statusId}`;
+    }
+    return ok(undefined);
+  }));
+}
+
+/** Items in the status move to another one first. Runs as service so items in the bin move too; the role is checked here. */
+export async function deleteStatus(uid: string, statusId: string, moveTo: string | null): Promise<T.Result<{ moved: number }>> {
+  return guard(() => asServiceFor(uid, async (tx) => {
+    const [st] = await tx<T.Status[]>`select id, space_id, name, category from statuses where id = ${statusId}`;
+    if (!st) return fail("That status no longer exists.");
+    if ((await spaceRole(tx, st.spaceId)) !== "admin") return fail(NOT_ADMIN);
+    const [sp] = await tx<{ enforceTransitions: boolean }[]>`select enforce_transitions from spaces where id = ${st.spaceId} for update`;
+    const others = await tx<T.Status[]>`select id, name, category from statuses where space_id = ${st.spaceId} and id <> ${statusId} order by position`;
+    const missing = missingKind(others);
+    if (missing) return fail(missing);
+    const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from work_items where status_id = ${statusId} and deleted_at is null`;
+    if (n && !moveTo) return fail("Pick a status for the items that are in this one.");
+    const target = moveTo ? others.find((s) => s.id === moveTo) : others.find((s) => s.category === st.category) ?? others[0];
+    if (!target) return fail("Pick another status from this project.");
+    // this move is the admin's decision, not a normal step, so the allowed-moves rules don't apply to it
+    if (sp.enforceTransitions) await tx`update spaces set enforce_transitions = false where id = ${st.spaceId}`;
+    await tx`update work_items set status_id = ${target.id} where status_id = ${statusId}`;
+    if (sp.enforceTransitions) await tx`update spaces set enforce_transitions = true where id = ${st.spaceId}`;
+    await tx`delete from statuses where id = ${statusId}`;
+    return ok({ moved: n });
+  }));
+}
+
+export async function reorderStatuses(uid: string, spaceId: string, ids: string[]): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail(NOT_ADMIN);
+    const have = (await tx<{ id: string }[]>`select id from statuses where space_id = ${spaceId}`).map((s) => s.id);
+    if (!sameSet(ids, have)) return fail("The statuses changed while you were editing. Try again.");
+    for (const [i, x] of ids.entries()) await tx`update statuses set position = ${i} where id = ${x}`;
+    return ok(undefined);
+  }));
+}
+
+/** Replaces the whole set of allowed moves. */
+export async function saveTransitions(uid: string, spaceId: string, enforce: boolean, pairs: [string, string][]): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail(NOT_ADMIN);
+    const have = new Set((await tx<{ id: string }[]>`select id from statuses where space_id = ${spaceId}`).map((s) => s.id));
+    if (pairs.some(([a, b]) => a === b || !have.has(a) || !have.has(b))) return fail("The statuses changed while you were editing. Reload and try again.");
+    if (enforce && !pairs.length) return fail("Allow at least one move, or turn the restriction off.");
+    await tx`update spaces set enforce_transitions = ${enforce} where id = ${spaceId}`;
+    if (enforce) {
+      await tx`delete from transitions where space_id = ${spaceId}`;
+      await insertPairs(tx, spaceId, pairs);
+    }
+    return ok(undefined);
+  }));
+}
+
+async function columnSpace(tx: Tx, columnId: string) {
+  const [c] = await tx<{ id: string; boardId: string; spaceId: string }[]>`select c.id, c.board_id, b.space_id from board_columns c join boards b on b.id = c.board_id where c.id = ${columnId}`;
+  return c;
+}
+const boardOf = async (tx: Tx, spaceId: string) => (await tx<{ id: string }[]>`select id from boards where space_id = ${spaceId} order by created_at limit 1`)[0]?.id;
+
+export async function addColumn(uid: string, spaceId: string, name: string): Promise<T.Result<undefined>> {
+  if (!name.trim()) return fail("Name the column.");
+  return guard(() => asUser(uid, async (tx) => {
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail(NOT_ADMIN);
+    const board = await boardOf(tx, spaceId);
+    const [{ n, next }] = await tx<{ n: number; next: number }[]>`select count(*)::int as n, coalesce(max(position) + 1, 0)::int as next from board_columns where board_id = ${board}`;
+    if (n >= MAX_COLUMNS) return fail(`A board can have up to ${MAX_COLUMNS} columns.`);
+    await tx`insert into board_columns (board_id, name, position) values (${board}, ${name.trim()}, ${next})`;
+    return ok(undefined);
+  }));
+}
+export async function updateColumn(uid: string, columnId: string, patch: { name?: string; wipMax?: number | null }): Promise<T.Result<undefined>> {
+  if (patch.name !== undefined && !patch.name.trim()) return fail("Name the column.");
+  return guard(() => asUser(uid, async (tx) => {
+    const c = await columnSpace(tx, columnId);
+    if (!c) return fail("That column no longer exists.");
+    if ((await spaceRole(tx, c.spaceId)) !== "admin") return fail(NOT_ADMIN);
+    if (patch.name !== undefined) await tx`update board_columns set name = ${patch.name.trim()} where id = ${columnId}`;
+    if (patch.wipMax !== undefined) await tx`update board_columns set wip_max = ${patch.wipMax} where id = ${columnId}`;
+    return ok(undefined);
+  }));
+}
+export async function reorderColumns(uid: string, spaceId: string, ids: string[]): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    if ((await spaceRole(tx, spaceId)) !== "admin") return fail(NOT_ADMIN);
+    const board = await boardOf(tx, spaceId);
+    const have = (await tx<{ id: string }[]>`select id from board_columns where board_id = ${board}`).map((c) => c.id);
+    if (!sameSet(ids, have)) return fail("The columns changed while you were editing. Try again.");
+    for (const [i, x] of ids.entries()) await tx`update board_columns set position = ${i} where id = ${x}`;
+    return ok(undefined);
+  }));
+}
+export async function deleteColumn(uid: string, columnId: string): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const c = await columnSpace(tx, columnId);
+    if (!c) return fail("That column no longer exists.");
+    if ((await spaceRole(tx, c.spaceId)) !== "admin") return fail(NOT_ADMIN);
+    if ((await tx`select 1 from column_statuses where column_id = ${columnId} limit 1`).length) return fail("Move its statuses to another column first, so no work disappears from the board.");
+    if ((await tx`select 1 from board_columns where board_id = ${c.boardId} and id <> ${columnId} limit 1`).length === 0) return fail("A board needs at least one column.");
+    await tx`delete from board_columns where id = ${columnId}`;
+    return ok(undefined);
+  }));
+}
+/** null takes the status off the board. */
+export async function setStatusColumn(uid: string, statusId: string, columnId: string | null): Promise<T.Result<undefined>> {
+  return guard(() => asUser(uid, async (tx) => {
+    const [st] = await tx<{ spaceId: string }[]>`select space_id from statuses where id = ${statusId}`;
+    if (!st) return fail("That status no longer exists.");
+    if ((await spaceRole(tx, st.spaceId)) !== "admin") return fail(NOT_ADMIN);
+    const board = await boardOf(tx, st.spaceId);
+    if (columnId === null) { await tx`delete from column_statuses where board_id = ${board} and status_id = ${statusId}`; return ok(undefined); }
+    const c = await columnSpace(tx, columnId);
+    if (!c || c.boardId !== board) return fail("Pick a column from this board.");
+    await tx`insert into column_statuses (board_id, column_id, status_id) values (${board}, ${columnId}, ${statusId})
+      on conflict (board_id, status_id) do update set column_id = excluded.column_id`;
+    return ok(undefined);
+  }));
+}

@@ -13,7 +13,7 @@
     "db:reset": "node --env-file-if-exists=.env.local scripts/reset-local.mjs",
     "test:db": "tsx --env-file-if-exists=.env.local --conditions=react-server tests/db/isolation.test.mts",
     "test:e2e": "playwright test",
-    "test:all": "npm run test:db && tsx --env-file-if-exists=.env.local --conditions=react-server tests/db/backend.test.mts && playwright test",
+    "test:all": "npm run test:db && tsx --env-file-if-exists=.env.local --conditions=react-server tests/db/backend.test.mts && tsx --env-file-if-exists=.env.local --conditions=react-server tests/db/workflow.test.mts && playwright test",
     "db:seed-scale": "tsx --env-file-if-exists=.env.local scripts/seed-scale.mts",
     "test:perf": "PERF=1 playwright test e2e/perf.spec.ts --reporter=list",
     "vercel-build": "node scripts/vercel-build.mjs"

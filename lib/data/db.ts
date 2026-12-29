@@ -43,6 +43,17 @@ export async function asService<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   return sql().begin(fn) as Promise<T>;
 }
 
+/**
+ * Table owner, but with the user's id set, so triggers record who did it and space_role() answers for
+ * them. RLS does NOT apply: the caller must check the role itself before writing.
+ */
+export async function asServiceFor<T>(uid: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return sql().begin(async (tx) => {
+    await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: uid, role: "authenticated" })}, true), set_config('request.jwt.claim.sub', ${uid}, true)`;
+    return fn(tx);
+  }) as Promise<T>;
+}
+
 /** Postgres error → sentence a person can act on. Unknown errors are logged without user data. */
 export function friendly(e: unknown, fallback = "That didn’t go through. Try once more."): string {
   const err = e as { code?: string; message?: string; constraint_name?: string; constraint?: string };
